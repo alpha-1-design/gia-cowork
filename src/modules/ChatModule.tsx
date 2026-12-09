@@ -3,11 +3,11 @@ import { createPortal } from 'react-dom';
 import {
   Bot, Plus, History, Trash2, Clock, ScrollText,
   Paperclip, X, Download, Globe, Image as ImageIcon, Camera, Terminal,
-  Brain, ChevronDown, Sparkles, Code2,
+  Brain, ChevronDown, Sparkles,
   BookOpen, Zap, Undo2, Search, Headphones, GitBranch,
   Eye, Loader2, Upload, LayoutTemplate, Languages, Hammer, RotateCcw, Archive, Radar, SlidersHorizontal, Wrench,
   Maximize2, ChevronRight, Settings as SettingsIcon,
-  PlugZap, Plug, KeyRound, MessagesSquare, PanelRight, Files as FilesIcon, MoreHorizontal, PenLine,
+  PlugZap, Plug, KeyRound, MessagesSquare, PanelRight, Files as FilesIcon, MoreHorizontal,
 } from 'lucide-react';
 import WorkspaceDock from '../components/WorkspaceDock';
 import TimeTravelPanel from '../components/timetravel/TimeTravelPanel';
@@ -45,7 +45,7 @@ import ToolTray from '../components/ToolTray';
 import { ClarificationBottomSheet } from '../components/chat/ClarificationBottomSheet';
 import ModelSwitcherSheet from '../components/chat/ModelSwitcherSheet';
 import ToolsCatalogSheet from '../components/chat/ToolsCatalogSheet';
-import { GiaBotRoster, botPortrait, agentName } from '../components/GiaBots';
+import { botPortrait, agentName } from '../components/GiaBots';
 import ProviderIcon from '../components/ProviderIcon';
 import { BranchView } from '../components/chat/BranchView';
 import { SummaryBanner } from '../components/chat/SummaryBanner';
@@ -58,12 +58,9 @@ import CameraCaptureModal from '../components/CameraCaptureModal';
 import { isNativePlatform } from '../utils/helpers';
 
 const QUICK_STARTS = [
-  { icon: Code2, label: 'Code Help', prompt: 'Explain and fix this code:', category: 'code' },
-  { icon: Paperclip, label: 'Analyze a File', prompt: 'Attach a file — summarize or analyze it:', category: 'work' },
-  { icon: Sparkles, label: 'Summarize URL', prompt: 'Summarize this URL: https://', category: 'tools' },
-  { icon: Hammer, label: 'Build an App', prompt: 'Build a web app that…', category: 'build' },
-  { icon: Zap, label: 'Plan a Project', prompt: 'Help me plan a project — goal:', category: 'productivity' },
-  { icon: PenLine, label: 'Write a Draft', prompt: 'Write a draft of…', category: 'writing' },
+  { icon: Terminal, label: 'Run the checks', prompt: 'In this folder, run the tests and tell me the first failure. Do not change anything yet.', category: 'code' },
+  { icon: FilesIcon, label: 'Read the folder', prompt: 'Look at this project and tell me what it is, what is unfinished, and the one thing you would do next.', category: 'work' },
+  { icon: Wrench, label: 'Fix one thing', prompt: 'Find the smallest real bug you can prove, fix only that, and show me what changed.', category: 'code' },
 ];
 
 const focusComposer = () => {
@@ -79,13 +76,13 @@ const extractLocalhostUrl = (text: string): string | null => {
   return m ? m[0] : null;
 };
 
-const MODE_HINTS: Record<string, string> = {
-  code: 'Full access',
-  plan: 'Propose only',
-  ask: 'Answer only',
-  build: 'Master builder',
-  exam: 'Tutor',
-  analyst: 'Evidence',
+const MODE_LABEL: Record<string, string> = {
+  code: 'Act',
+  plan: 'Plan',
+  ask: 'Ask',
+  build: 'Build',
+  exam: 'Exam',
+  analyst: 'Analyst',
 };
 
 interface ChatModuleProps {
@@ -213,7 +210,13 @@ const ChatModule: React.FC<ChatModuleProps> = ({ build: forceBuild }) => {
 // on every reload meant the toggle felt broken rather than remembered.
 const sidePanelOpen = useGiaStore(s => s.sidePanelOpen);
 const setSidePanelOpen = useGiaStore(s => s.setSidePanelOpen);
-const [dockOpen, setDockOpen] = React.useState(false);
+const [dockOpen, setDockOpen] = React.useState(() => {
+  if (typeof window === 'undefined') return false;
+  // The dock is the machine: terminal and files beside the chat. It is on
+  // by default on a wide screen, and remembered after that. Phones keep the
+  // conversation full-width; the same panel opens from the toolbar.
+  return window.matchMedia('(min-width: 1024px)').matches && useGiaStore.getState().sidePanelOpen;
+});
   const [showMoreMenu, setShowMoreMenu] = React.useState(false);
   // Council + AgentPrompts + the swarm dashboard moved to the Agents module —
   // one feature, one home (chat keeps AgentActivityStrip / AgentMentionPicker / GiaBots).
@@ -470,7 +473,7 @@ const [dockOpen, setDockOpen] = React.useState(false);
             </span>
           )}
 
-          <div className="relative shrink-0 hidden md:block">
+          <div className="relative shrink-0">
             <button
               type="button"
               onClick={() => setShowModeMenu((open) => !open)}
@@ -484,22 +487,24 @@ const [dockOpen, setDockOpen] = React.useState(false);
               aria-expanded={showModeMenu}
               title={`Mode: ${getModePromptName(currentModeName)}`}
             >
-              {currentModeName}
+              {MODE_LABEL[currentModeName] ?? currentModeName}
               <ChevronDown size={9} style={{ color: 'var(--gia-muted-2)' }} />
             </button>
             {showModeMenu && (
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setShowModeMenu(false)} />
                 <div
-                  className="absolute left-0 top-7 z-50 w-48 rounded-md py-1 shadow-xl"
+                  className="absolute left-0 top-7 z-50 w-56 rounded-md py-1 shadow-xl"
                   style={{ background: 'var(--gia-surface)', border: '1px solid var(--gia-border)' }}
                   role="menu"
+                  data-testid="mode-picker"
                 >
                   {MODES.map((m) => (
                     <button
                       key={m}
                       type="button"
                       role="menuitemradio"
+                      data-testid={`mode-${m}`}
                       aria-checked={currentModeName === m}
                       onClick={() => {
                         useGiaStore.getState().updateSharedData({ currentMode: m });
@@ -509,8 +514,8 @@ const [dockOpen, setDockOpen] = React.useState(false);
                       className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[11px] transition-colors hover:bg-[var(--gia-overlay)]"
                       style={{ color: currentModeName === m ? 'var(--gia-text)' : 'var(--gia-muted)' }}
                     >
-                      <span className="capitalize">{m}</span>
-                      <span className="text-[9px] truncate max-w-[100px]" style={{ color: 'var(--gia-muted-2)' }}>{MODE_HINTS[m] ?? ''}</span>
+                      <span>{MODE_LABEL[m] ?? m}</span>
+                      <span className="text-[9px] truncate max-w-[120px]" style={{ color: 'var(--gia-muted-2)' }}>{getModePromptName(m)}</span>
                     </button>
                   ))}
                 </div>
@@ -606,35 +611,6 @@ const [dockOpen, setDockOpen] = React.useState(false);
                       {item.label}
                     </button>
                   ))}
-                  <div
-                    className="flex flex-wrap gap-1 px-3 py-2"
-                    role="group"
-                    aria-label="GIA mode"
-                    data-testid="mode-picker"
-                  >
-                    {MODES.map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        onClick={() => {
-                          useGiaStore.getState().updateSharedData({ currentMode: m });
-                          setBuildMode(m === 'build');
-                          setShowMoreMenu(false);
-                        }}
-                        data-testid={`mode-${m}`}
-                        aria-pressed={currentModeName === m}
-                        className="px-2 py-1 rounded-lg text-[10px] font-medium"
-                        style={{
-                          background: currentModeName === m ? 'var(--gia-accent-dim)' : 'transparent',
-                          color: currentModeName === m ? 'var(--gia-accent)' : 'var(--gia-muted)',
-                          border: `1px solid ${currentModeName === m ? 'var(--gia-accent-glow)' : 'var(--gia-border)'}`,
-                        }}
-                        title={getModePromptName(m)}
-                      >
-                        {m}
-                      </button>
-                    ))}
-                  </div>
                 </div>
               </>
             )}
@@ -685,7 +661,7 @@ const [dockOpen, setDockOpen] = React.useState(false);
                 {userProfile.name ? `Hey ${userProfile.name}` : 'Welcome to GIA'}
               </p>
               <p className="text-xs max-w-md leading-relaxed" style={{ color: 'var(--gia-muted)' }}>
-                Pick who you are talking to. Each bot keeps its own chat.
+                One agent. Give her a task on this machine. She works in the shell and shows you what she did.
               </p>
             </div>
             {!providerConnected && (
@@ -711,8 +687,8 @@ const [dockOpen, setDockOpen] = React.useState(false);
             )}
             {providerConnected && (
               <>
-                <p className="text-[11px] w-full max-w-2xl text-left" style={{ color: 'var(--gia-muted)' }}>Quick starts</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 w-full max-w-2xl mt-1">
+                <p className="text-[11px] w-full max-w-2xl text-left" style={{ color: 'var(--gia-muted)' }}>Give her one task</p>
+                <div className="grid grid-cols-1 gap-2 w-full max-w-2xl mt-1">
                   {QUICK_STARTS.map((qs, i) => (
                     <motion.button
                       key={qs.label}
@@ -735,7 +711,6 @@ const [dockOpen, setDockOpen] = React.useState(false);
                 </div>
               </>
             )}
-            <GiaBotRoster />
             </div>
           </div>
         )}
@@ -1037,10 +1012,12 @@ const [dockOpen, setDockOpen] = React.useState(false);
       {/* Workspace dock — terminal + files beside the conversation, so you
           watch GIA work without the two views fighting for the screen. */}
       {dockOpen && (
-        <WorkspaceDock
-          onClose={() => { setDockOpen(false); setSidePanelOpen(false); }}
-          onExpandPreview={() => setShowPreviewSheet(true)}
-        />
+        <div className="hidden lg:flex min-h-0">
+          <WorkspaceDock
+            onClose={() => { setDockOpen(false); setSidePanelOpen(false); }}
+            onExpandPreview={() => setShowPreviewSheet(true)}
+          />
+        </div>
       )}
     </div>
   );

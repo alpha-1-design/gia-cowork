@@ -39,6 +39,7 @@ const AppNavigation: React.FC<AppNavigationProps> = ({ onOpenPalette }) => {
 
   const cur = MODULES.find(m => m.id === currentModule) ?? MODULES[0];
   const bot = GIA_BOTS.find(b => b.id === activeSkillId) ?? GIA_BOTS[0];
+  const principal = !activeSkillId || activeSkillId === 'core-general';
 
   return (
     <header
@@ -63,8 +64,14 @@ const AppNavigation: React.FC<AppNavigationProps> = ({ onOpenPalette }) => {
         </span>
         <span className="hidden md:flex items-center gap-1.5 min-w-0 text-[10px] truncate" style={{ color: 'var(--gia-muted)' }}>
           <span className="w-px h-3 shrink-0" style={{ background: 'var(--gia-border-2)' }} />
-          <span className="truncate">{bot.name}</span>
-          <span className="hidden xl:inline truncate" style={{ color: 'var(--gia-muted-2)' }}>· {bot.role}</span>
+          {principal ? (
+            <span className="truncate">on this machine</span>
+          ) : (
+            <>
+              <span className="truncate">{bot.name}</span>
+              <span className="hidden xl:inline truncate" style={{ color: 'var(--gia-muted-2)' }}>· {bot.role}</span>
+            </>
+          )}
         </span>
         <span className="hidden lg:inline text-[9px] font-mono uppercase tracking-[0.14em] truncate max-w-[88px]" style={{ color: 'var(--gia-muted-2)' }}>
           {cur.label}

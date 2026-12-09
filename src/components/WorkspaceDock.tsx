@@ -68,7 +68,7 @@ const WorkspaceDock: React.FC<WorkspaceDockProps> = ({ onClose, initialTab = 'te
           title="Drag to resize"
         >
           <div className="w-full h-full opacity-0 group-hover:opacity-100 transition-opacity"
-            style={{ background: 'linear-gradient(180deg, transparent, #a855f7, transparent)' }} />
+            style={{ background: 'var(--gia-border-2)' }} />
         </div>
       )}
 

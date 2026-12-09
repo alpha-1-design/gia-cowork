@@ -275,7 +275,7 @@ const SetupWizard: React.FC<SetupWizardProps> = ({ onClose, onComplete }) => {
         </div>
         <h1 className="gia-display text-[30px] leading-tight text-zinc-100 mb-2">Welcome to GIA</h1>
         <p className="text-zinc-400 text-sm max-w-md mb-8">
-          Your intelligent AI assistant. Connect an AI provider below to begin chatting, coding, researching, and automating tasks.
+          One agent, on this machine. Connect a model, then give her a task. She works in the shell and shows you what she did.
         </p>
         <div className="flex flex-col gap-3 w-full max-w-xs">
           <button

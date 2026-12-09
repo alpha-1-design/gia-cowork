@@ -17,7 +17,7 @@ vi.mock('../../utils/id', () => ({
   genId: vi.fn(() => `gia-id-${++idCounter}`),
 }));
 
-const { useGiaStore } = await import('../useGiaStore');
+const { useGiaStore, DEFAULT_HIDDEN_MODULES } = await import('../useGiaStore');
 import type { Message } from '../useGiaStore';
 
 function userMsg(overrides: Partial<Message> = {}): Message {
@@ -115,6 +115,14 @@ describe('useGiaStore', () => {
   });
 
   describe('setModuleHidden', () => {
+    it('keeps side rooms off the rail until someone turns them on', () => {
+      expect(DEFAULT_HIDDEN_MODULES).toEqual([
+        'build', 'deliverables', 'analyst', 'writer', 'planner', 'agents', 'autonomy',
+      ]);
+      expect(DEFAULT_HIDDEN_MODULES).not.toContain('chat');
+      expect(DEFAULT_HIDDEN_MODULES).not.toContain('settings');
+    });
+
     beforeEach(() => {
       useGiaStore.setState({ hiddenModules: [], currentModule: 'chat' });
     });

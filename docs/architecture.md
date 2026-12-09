@@ -15,8 +15,10 @@ src-tauri/              Rust backend (Tauri 2)
   lib.rs                tray, background daemon, hardware report
 
 src/
-  modules/              10 modules — Chat, Analyst, Exam, Planner, Writer,
-                        Agents, Autonomy, Dashboard, Build, Settings
+  modules/              Chat is the agent and the only room on the rail.
+                        Build, Deliverables, Analyst, Writer, Planner, Agents
+                        and Autonomy still ship, hidden until Settings turns
+                        them on. Exam stays out of the rail.
   services/             the brain: GiaBrain, ToolRegistry, MCP,
                         ProviderRegistry — 130+ service modules
   services/tools/       292 tools across ~70 files, wired up in tools/index.ts

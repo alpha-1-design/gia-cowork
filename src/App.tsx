@@ -57,7 +57,6 @@ const TaskBoard = lazy(() => import('./components/TaskBoard').then(m => ({ defau
 const NotesPanel = lazy(() => import('./components/NotesPanel').then(m => ({ default: m.NotesPanel })));
 const ProfileDrawer = lazy(() => import('./components/ProfileDrawer'));
 const SetupWizard = lazy(() => import('./components/SetupWizard'));
-const DesktopIntro = lazy(() => import('./components/DesktopIntro'));
 
 // Surface persistence failures (e.g. storage quota exceeded) to the user
 // instead of failing silently and losing data. Throttled so a persistent
@@ -269,20 +268,8 @@ const App: React.FC = () => {
   const [showSetup, setShowSetup] = useState(() => {
     try { return localStorage.getItem('gia-wizard-completed') !== 'true'; } catch { return true; }
   });
-  // After the wizard, show the one-time GIA Desktop intro before chat UI.
-  // ('gia-desktop-intro-seen' persists that it was shown.)
-  const [showIntro, setShowIntro] = useState(false);
   const closeSetup = useCallback(() => {
     setShowSetup(false);
-    try {
-      if (localStorage.getItem('gia-desktop-intro-seen') !== 'true') setShowIntro(true);
-    } catch {
-      setShowIntro(true);
-    }
-  }, []);
-  const closeIntro = useCallback(() => {
-    setShowIntro(false);
-    try { localStorage.setItem('gia-desktop-intro-seen', 'true'); } catch { /* noop */ }
   }, []);
   // Real host-shell terminal (Ctrl+K → Terminal) — separate from Engine
   // Room, which is the provider-management console.
@@ -1035,22 +1022,6 @@ try { await localLLMService.unloadModel(); } catch { /* noop */ }
           >
             <Suspense fallback={null}>
               <SetupWizard onClose={closeSetup} onComplete={closeSetup} />
-            </Suspense>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <AnimatePresence>
-        {showIntro && (
-          <motion.div
-            key="desktop-intro"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.35 }}
-          >
-            <Suspense fallback={null}>
-              <DesktopIntro onEnter={closeIntro} onSkip={closeIntro} />
             </Suspense>
           </motion.div>
         )}

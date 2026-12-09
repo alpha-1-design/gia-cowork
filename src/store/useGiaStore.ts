@@ -15,6 +15,12 @@ export type { MessageSegment };
 const FEEDBACK_KEYS = { up: 'feedback:liked', down: 'feedback:disliked' } as const;
 
 export type Module = 'chat' | 'writer' | 'analyst' | 'planner' | 'settings' | 'exam' | 'autonomy' | 'agents' | 'build' | 'deliverables';
+
+/** Side rooms stay in the app. They are off the rail until someone turns them
+ *  back on in Settings. Chat is the agent. Settings is how you get the rooms back. */
+export const DEFAULT_HIDDEN_MODULES: Module[] = [
+  'build', 'deliverables', 'analyst', 'writer', 'planner', 'agents', 'autonomy',
+];
 export type IntentState = 'idle' | 'typing' | 'analyst' | 'writer' | 'planner' | 'thinking' | 'responding';
 export type ThinkingPhase = 'gathering' | 'analyzing' | 'coding' | 'writing' | 'searching' | 'planning' | 'reasoning' | 'processing' | 'idle';
 
@@ -751,7 +757,7 @@ export const useGiaStore = create<GiaState>()(
           id: 'core-general',
           name: 'GIA',
           description: 'Principal agent. Decides, acts, and asks before risk.',
-          systemPrompt: 'You are GIA, the principal agent in this room. Speak once, clearly, and then act. Lead with the result. Name the tool and what it returned. Ask before anything destructive.',
+          systemPrompt: 'You are GIA, the principal agent in this room. Speak once, clearly, and then act. The terminal is open beside the chat — run the command, do not describe one you did not run. Lead with the result. Name the tool and what it returned. Ask before anything destructive.',
           tools: ['web_search', 'terminal_run', 'filesystem_read', 'filesystem_write'],
           category: 'core'
         },
@@ -839,7 +845,7 @@ export const useGiaStore = create<GiaState>()(
       pinnedMemories: (() => { try { return JSON.parse(localStorage.getItem('gia-pinned-memories') || '[]'); } catch { return []; } })(),
       theme: 'dark',
       reduceMotion: (() => { try { return localStorage.getItem('gia-reduce-motion') === 'true'; } catch { return false; } })(),
-      hiddenModules: [],
+      hiddenModules: [...DEFAULT_HIDDEN_MODULES],
       connectionStatus: navigator.onLine ? 'online' : 'offline',
       providerConnected: false,
       currentTool: null,
@@ -1476,7 +1482,7 @@ export const useGiaStore = create<GiaState>()(
     }),
     {
       name: 'gia-store-v3',
-      version: 5,
+      version: 6,
       storage: createJSONStorage(() => idbStorage),
       migrate: (persistedState: unknown, version: number) => {
         // v4 no longer rewrites `dark` to Obsidian Aurora. Dark is the clean
@@ -1531,6 +1537,19 @@ export const useGiaStore = create<GiaState>()(
               }
               return s;
             });
+          }
+        }
+        // v6: the rail was a catalog. Anyone who never chose which rooms to
+        // hide (empty list, the old "show everything" default) lands on Chat.
+        // A list they already edited is left alone.
+        if (version < 6 && persistedState && typeof persistedState === 'object') {
+          const state = persistedState as Record<string, unknown>;
+          const hidden = state.hiddenModules;
+          if (!Array.isArray(hidden) || hidden.length === 0) {
+            state.hiddenModules = [...DEFAULT_HIDDEN_MODULES];
+            if (typeof state.currentModule === 'string' && DEFAULT_HIDDEN_MODULES.includes(state.currentModule as Module)) {
+              state.currentModule = 'chat';
+            }
           }
         }
         return persistedState as Record<string, unknown>;

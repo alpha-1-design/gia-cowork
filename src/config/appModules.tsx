@@ -1,9 +1,9 @@
 import { MessageCircle, BarChart2, PenLine, ListTodo, Settings, Bot, Target, Hammer, Package } from 'lucide-react';
 import type { Module } from '../store/useGiaStore';
 
-// GIA Cowork is a desktop workspace: the Exam prep module (WASSCE/BECE/JAMB)
-// was carried over from the Android app but doesn't belong in the desktop
-// module rail. It stays out of MODULES so it appears nowhere in the UI.
+// The desktop rail ships as Chat only. Build, Deliverables, Analyst, Writer,
+// Planner, Agents and Autonomy still exist — Settings → Modules turns them
+// back on. Exam stays out of MODULES entirely (carried over from Android).
 export const MODULES: { id: Module; label: string; icon: React.ReactNode; color: string }[] = [
   { id: 'chat',     label: 'Chat',     icon: <MessageCircle size={18} />, color: 'var(--gia-text)' },
   { id: 'build',    label: 'Build',    icon: <Hammer size={18} />,        color: 'var(--gia-text)' },

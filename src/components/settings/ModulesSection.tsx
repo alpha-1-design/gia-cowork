@@ -18,7 +18,7 @@ export const ModulesSection: React.FC = () => {
   return (
     <div className="rounded-2xl p-4" style={{ background: 'var(--gia-surface)', border: '1px solid var(--gia-border)' }}>
       <p className="text-xs mb-3" style={{ color: 'var(--gia-muted)' }}>
-        Hide modules you don't use from the module switcher and command palette. Chat and Settings always stay visible.
+        Hide modules you don't use. They start off — Chat is the agent, and these rooms are optional. Turn one back on if you want it in the rail. Chat and Settings always stay.
       </p>
       <div className="space-y-1">
         {HIDEABLE_MODULES.map((mod, i) => (

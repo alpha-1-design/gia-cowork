@@ -153,10 +153,10 @@ Grab the latest from **[Releases](https://github.com/alpha-1-design/gia-cowork/r
 
 ## ▶ First run
 
-1. Open **GIA Cowork** — it starts as a tray daemon
+1. Open **GIA Cowork** — it starts as a tray daemon, on one agent. The other rooms (Build, Writer, Planner, and the rest) stay in the app; **Settings → Modules** turns them back on.
 2. **Add a model** — pick a provider, or load a local model by HuggingFace / Ollama id
 3. **`Ctrl+K`** opens the command palette (~55 commands, autocompleted as you type `/`)
-4. Open the **Terminal** and ask it to run something
+4. The terminal sits beside the chat. Ask her to run something and watch it happen.
 
 ---
 
