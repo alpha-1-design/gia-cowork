@@ -238,6 +238,10 @@ const terminalStatus: Tool = {
   id: 'terminal_status',
   name: 'terminal_status',
   description: 'Check if the terminal backend is running (host shell on desktop / proot+Alpine on Android) and get session statistics.',
+  schema: {
+    type: 'object',
+    properties: {},
+  },
   execute: async () => {
     try {
       const status = await terminalService.getStatus();

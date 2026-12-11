@@ -33,8 +33,14 @@ export const CORE_TOOL_IDS: ReadonlySet<string> = new Set([
   'filesystem_read',
   'filesystem_write',
   'list_files',
-  // Terminal / execution
+  // Terminal / execution — run, see if it is still going, and kill it.
   'terminal_run',
+  'terminal_status',
+  'terminal_kill',
+  // What she changed, and how to put it back. Proof and undo stay on the
+  // first page so a wide edit is not a trap.
+  'list_file_changes',
+  'undo_file_change',
   // Web
   'web_search',
   'read_url',

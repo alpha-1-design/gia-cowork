@@ -73,9 +73,11 @@ const AppNavigation: React.FC<AppNavigationProps> = ({ onOpenPalette }) => {
             </>
           )}
         </span>
-        <span className="hidden lg:inline text-[9px] font-mono uppercase tracking-[0.14em] truncate max-w-[88px]" style={{ color: 'var(--gia-muted-2)' }}>
-          {cur.label}
-        </span>
+        {cur.id !== 'chat' && (
+          <span className="hidden lg:inline text-[9px] font-mono uppercase tracking-[0.14em] truncate max-w-[88px]" style={{ color: 'var(--gia-muted-2)' }}>
+            {cur.label}
+          </span>
+        )}
       </button>
 
       <div className="flex-1 flex justify-center px-2 min-w-0">

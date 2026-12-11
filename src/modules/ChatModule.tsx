@@ -581,17 +581,11 @@ const [dockOpen, setDockOpen] = React.useState(() => {
                   style={{ background: 'var(--gia-surface)', border: '1px solid var(--gia-border)' }}
                 >
                   {[
-                    { icon: <PanelRight size={13} />, label: 'Workspace panel', onClick: () => { setDockOpen(o => !o); setSidePanelOpen(!sidePanelOpen); setShowMoreMenu(false); } },
-                    { icon: <Upload size={13} />, label: 'Files', onClick: () => { setShowFileManager(true); setShowMoreMenu(false); } },
-                    { icon: <Brain size={13} />, label: 'Knowledge', onClick: () => { setShowKnowledge(true); setShowMoreMenu(false); } },
-                    { icon: <Clock size={13} />, label: 'Time travel', onClick: () => { setShowTimeTravel(true); setShowMoreMenu(false); } },
-                    { icon: <ScrollText size={13} />, label: 'Task receipt', onClick: () => { void generateReceiptAction(); setShowMoreMenu(false); } },
-                    { icon: <Download size={13} />, label: 'Export chat', onClick: () => { exportChat(); setShowMoreMenu(false); } },
-                    { icon: <Eye size={13} />, label: 'Toggle thoughts', onClick: () => { setShowThoughts(v => v.size > 0 ? new Set() : new Set(['all'])); setShowMoreMenu(false); } },
+                    { icon: <PanelRight size={13} />, label: 'Terminal and files', onClick: () => { setDockOpen(o => !o); setSidePanelOpen(!sidePanelOpen); setShowMoreMenu(false); } },
                     { icon: <History size={13} />, label: 'Chat history', onClick: () => { setShowHistory(true); setShowMoreMenu(false); } },
                     { icon: <Paperclip size={13} />, label: 'Attach a file', onClick: () => { fileRef.current?.click(); setShowMoreMenu(false); } },
                     { icon: <ImageIcon size={13} />, label: 'Photo', onClick: () => { imgRef.current?.click(); setShowMoreMenu(false); } },
-                    { icon: <Sparkles size={13} />, label: 'Build studio', onClick: () => { setShowBuildStudio(true); setShowMoreMenu(false); } },
+                    { icon: <Download size={13} />, label: 'Export chat', onClick: () => { exportChat(); setShowMoreMenu(false); } },
                     { icon: <Hammer size={13} />, label: buildMode ? 'Leave build' : 'Build an app', onClick: () => {
                       if (!forceBuild) {
                         const next = !buildModeStore;
