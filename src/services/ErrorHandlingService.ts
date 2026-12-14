@@ -1,4 +1,4 @@
-import { isRateLimitOrQuotaError, isRetryableServerError, saveCheckpoint, clearCheckpoint } from './brain/ResilientRelay';
+import { isRateLimitOrQuotaError, isRetryableServerError, saveCheckpoint, clearCheckpoint, pickFallbackProvider } from './brain/ResilientRelay';
 import { friendlyError } from './brain/network';
 import { useGiaStore } from '../store/useGiaStore';
 import { BrainRequest } from './providers/types';
@@ -49,6 +49,23 @@ class ErrorHandlingService {
         }
       }
       if (!recovered) {
+        const fallback = pickFallbackProvider([effectiveProvider]);
+        if (fallback) {
+          useGiaStore.getState().addNotification(`${effectiveProvider} is rate-limited. Trying ${fallback.provider} so this turn is not lost.`);
+          req.onThought?.(`Rate limit on ${effectiveProvider}. Switching to ${fallback.provider}.`);
+          try {
+            const res = await ProviderService.callProvider(
+              { ...req, modelOverride: fallback.model },
+              fallback.provider,
+            );
+            ProviderMonitor.recordSuccess(fallback.provider, fallback.model, Math.round(performance.now() - callStart));
+            if (req.checkpointKey) clearCheckpoint(req.checkpointKey);
+            return { res, carryOverText: '' };
+          } catch {
+            /* The checkpoint from the start of this handler is still on disk. */
+          }
+        }
+        useGiaStore.getState().addNotification('Rate limit. This chat is intact and the turn was saved. Continue when the provider recovers.');
         throw new Error(`${friendlyError(effectiveProvider, origError)}`);
       }
     } else {

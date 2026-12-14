@@ -1,13 +1,14 @@
 import React, { useState, useRef, useCallback, useSyncExternalStore } from 'react';
 import { browserSession } from '../services/browser/BrowserSession';
 import { useGiaStore } from '../store/useGiaStore';
-import { Terminal as TerminalIcon, Files, Globe, Monitor, X, PanelRightClose } from 'lucide-react';
+import { Terminal as TerminalIcon, Files, Globe, Monitor, X, PanelRightClose, Layers } from 'lucide-react';
 import TerminalPanel from './TerminalPanel';
 import FilesPanel from './FilesPanel';
 import BrowserPanel from './BrowserPanel';
 import { PreviewPanel } from './PreviewPanel';
+import SwarmPanel from './swarm/SwarmPanel';
 
-type DockTab = 'terminal' | 'files' | 'browser' | 'preview';
+type DockTab = 'terminal' | 'files' | 'browser' | 'preview' | 'agents';
 
 const MIN_WIDTH = 280;
 const MAX_WIDTH = 900;
@@ -86,6 +87,7 @@ const WorkspaceDock: React.FC<WorkspaceDockProps> = ({ onClose, initialTab = 'te
           <TabButton active={tab === 'terminal'} onClick={() => setTab('terminal')} icon={<TerminalIcon size={12} />} label="Terminal" color="#34d399" />
           <TabButton active={tab === 'files'} onClick={() => setTab('files')} icon={<Files size={12} />} label="Files" color="#3b82f6" />
           <BrowserTabButton active={tab === 'browser'} onClick={() => setTab('browser')} />
+          <TabButton active={tab === 'agents'} onClick={() => setTab('agents')} icon={<Layers size={12} />} label="Agents" color="#a855f7" />
           <PreviewTabButton active={tab === 'preview'} onClick={() => setTab('preview')} />
           <div className="flex-1" />
           <button
@@ -105,6 +107,11 @@ const WorkspaceDock: React.FC<WorkspaceDockProps> = ({ onClose, initialTab = 'te
         <div className="flex-1 min-h-0">
           {tab === 'terminal' && <TerminalPanel embedded onClose={onClose} />}
           {tab === 'browser' && <BrowserPanel />}
+          {tab === 'agents' && (
+            <div className="h-full min-h-0 overflow-hidden">
+              <SwarmPanel />
+            </div>
+          )}
           {tab === 'preview' && <PreviewPanel onExpand={onExpandPreview} />}
           {tab === 'files' && (
             <FilesPanel onRunCommand={cmd => {

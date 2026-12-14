@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Globe, X, ShieldAlert, Cookie, History, ExternalLink } from 'lucide-react';
+import { Globe, X, ShieldAlert, Cookie, History, ExternalLink, Plus } from 'lucide-react';
 import { browserSession } from '../services/browser/BrowserSession';
 
 /**
@@ -18,9 +18,9 @@ import { browserSession } from '../services/browser/BrowserSession';
  * in-flight state. What you see is genuinely the page the agent is acting on,
  * not a reconstruction of it.
  *
- * What it deliberately does not do is become a second browser. There is no
- * address bar, because the point is observation, not competing with the user's
- * own browser for the task of actually logging in.
+ * What it does not do is replace the user's own browser for a long session.
+ * It does let them type an address and open a tab, because watching a page
+ * you cannot steer is only half of seeing the work.
  */
 
 const KIND_LABEL: Record<string, string> = {
@@ -73,8 +73,12 @@ export function BrowserPanel() {
         <p className="text-[11px] font-medium" style={{ color: 'var(--gia-muted)' }}>No tabs open</p>
         <p className="text-[10px] leading-relaxed max-w-[240px]" style={{ color: 'var(--gia-muted-2)' }}>
           When GIA browses, the pages appear here — so you can see what she is looking at before you approve
-          anything she does on them.
+          anything she does on them. Or open a page yourself.
         </p>
+        <AddressBar
+          placeholder="Open a page"
+          onGo={(url) => { void browserSession.open(url).catch(() => undefined); }}
+        />
       </div>
     );
   }
@@ -118,6 +122,11 @@ export function BrowserPanel() {
         style={{ borderBottom: '1px solid var(--gia-border)', color: 'var(--gia-muted)' }}
       >
         <span className="truncate font-mono flex-1" title={activeTab.url}>{activeTab.url}</span>
+        <AddressBar
+          placeholder="Type an address"
+          onGo={(url) => { void browserSession.visit(activeTab.tabId, url); }}
+          onNew={(url) => { void browserSession.open(url).catch(() => undefined); }}
+        />
         {session?.includes('cookies for this site: none') === false && (
           <span className="flex items-center gap-1 shrink-0" title="This tab has a session cookie">
             <Cookie size={10} />
@@ -175,6 +184,46 @@ export function BrowserPanel() {
 function hostOf(url: string): string {
   try { return new URL(url).hostname; } catch { return url; }
 }
+
+function withScheme(raw: string): string {
+  const t = raw.trim();
+  if (!t) return '';
+  return /^[a-z][a-z0-9+.-]*:/i.test(t) ? t : `https://${t}`;
+}
+
+const AddressBar: React.FC<{ placeholder: string; onGo: (url: string) => void; onNew?: (url: string) => void }> = ({ placeholder, onGo, onNew }) => {
+  const [value, setValue] = useState('');
+  const go = (which: 'go' | 'new') => {
+    const url = withScheme(value);
+    if (!url) return;
+    if (which === 'new' && onNew) onNew(url);
+    else onGo(url);
+    setValue('');
+  };
+  return (
+    <form
+      className="flex items-center gap-1 shrink-0"
+      onSubmit={(e) => { e.preventDefault(); go('go'); }}
+    >
+      <input
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        placeholder={placeholder}
+        aria-label={placeholder}
+        className="w-[140px] text-[10px] px-2 py-1 rounded-md outline-none"
+        style={{ background: 'var(--gia-bg)', color: 'var(--gia-text)', border: '1px solid var(--gia-border)' }}
+      />
+      <button type="submit" className="text-[10px] px-2 py-1 rounded-md" style={{ border: '1px solid var(--gia-border)', color: 'var(--gia-text)' }}>
+        Go
+      </button>
+      {onNew && (
+        <button type="button" onClick={() => go('new')} className="text-[10px] px-2 py-1 rounded-md inline-flex items-center gap-1" style={{ border: '1px solid var(--gia-border)', color: 'var(--gia-text)' }} title="Open this address in a new tab" aria-label="New tab">
+          <Plus size={10} /> New
+        </button>
+      )}
+    </form>
+  );
+};
 
 /** Never let a diagnostic string break the panel render. */
 function safeDescribe(tabId: string): string | null {

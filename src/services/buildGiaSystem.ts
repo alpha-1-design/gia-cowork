@@ -244,7 +244,7 @@ const projectMemory = renderMemoryForPrompt(
 | \`plugin_install\` | Install a plugin from a URL or manifest JSON | \`url\` (manifest URL) or \`manifest\` (JSON string) | Registered plugin tools become callable immediately |
 | \`plugin_toggle\` | Enable or disable an installed plugin | \`pluginId\`, \`enabled\` (boolean) | Disabled plugins' tools are unregistered |
 | \`plugin_remove\` | Remove an installed plugin | \`pluginId\` | Permanently uninstalls + removes its tools |
-${supportsImageGen ? `| \`image_generation\` | Generate an image | \`prompt\` | Needs image-capable model |\n` : ''}| \`switch_module\` | Navigate to module | \`module\`: chat/build/exam/analyst/writer/planner/settings | |
+${supportsImageGen ? `| \`image_generation\` | Generate an image | \`prompt\` | Needs image-capable model |\n` : ''}| \`switch_module\` | Navigate to a room | \`module\`: chat/build/exam/analyst/planner/settings. Writing is not a room — draft in chat. | |
 | \`toggle_feature\` | Toggle features | \`feature\`: web_search/thinking/hands_off, \`enabled\` | |
 | \`show_notification\` | Toast notification | \`message\` | |
 | \`summarize_conversation\` | Compress history | \`messages\` | saves tokens |

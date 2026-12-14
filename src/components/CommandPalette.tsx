@@ -37,7 +37,6 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose, onNavi
   // out of the nav dropdown -- otherwise hiding a module there would be
   // pointless, since Cmd+K would still get you to it.
   const MODULE_COMMAND_IDS: Partial<Record<string, Module>> = {
-    'module-writer': 'writer',
     'module-analyst': 'analyst',
     'module-planner': 'planner',
     'module-build': 'build',
@@ -49,7 +48,7 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose, onNavi
     { id: 'module-chat', label: 'Switch to Chat', description: 'Go to Chat module', icon: <MessageCircle {...iconStyle} />, category: 'Navigation', execute: () => { useGiaStore.getState().setModule('chat'); onClose(); } },
     { id: 'module-build', label: 'Switch to Build', description: 'Go to Build module — scaffold apps with live preview', icon: <Hammer {...iconStyle} />, category: 'Navigation', execute: () => { useGiaStore.getState().setModule('build'); onClose(); } },
     { id: 'module-deliverables', label: 'Switch to Deliverables', description: 'Browse pages, diagrams and documents GIA has produced', icon: <Package {...iconStyle} />, category: 'Navigation', execute: () => { useGiaStore.getState().setModule('deliverables'); onClose(); } },
-    { id: 'module-writer', label: 'Switch to Writer', description: 'Go to Writer module', icon: <PenLine {...iconStyle} />, category: 'Navigation', execute: () => { useGiaStore.getState().setModule('writer'); onClose(); } },
+    { id: 'module-writer', label: 'Write in this chat', description: 'Draft here. There is no separate Writer room.', icon: <PenLine {...iconStyle} />, category: 'Chat', execute: () => { const s = useGiaStore.getState(); s.setModule('chat'); s.setSkill('gia-writer'); s.addNotification('Writing in this chat.'); onClose(); } },
     { id: 'module-analyst', label: 'Switch to Analyst', description: 'Go to Analyst module', icon: <BarChart3 {...iconStyle} />, category: 'Navigation', execute: () => { useGiaStore.getState().setModule('analyst'); onClose(); } },
     { id: 'module-planner', label: 'Switch to Planner', description: 'Go to Planner module', icon: <ClipboardList {...iconStyle} />, category: 'Navigation', execute: () => { useGiaStore.getState().setModule('planner'); onClose(); } },
     { id: 'module-settings', label: 'Open Settings', description: 'Go to Settings module', icon: <Settings {...iconStyle} />, category: 'Navigation', execute: () => { useGiaStore.getState().setModule('settings'); onClose(); } },

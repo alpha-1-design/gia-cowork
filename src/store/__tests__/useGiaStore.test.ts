@@ -117,7 +117,7 @@ describe('useGiaStore', () => {
   describe('setModuleHidden', () => {
     it('keeps side rooms off the rail until someone turns them on', () => {
       expect(DEFAULT_HIDDEN_MODULES).toEqual([
-        'build', 'deliverables', 'analyst', 'writer', 'planner', 'agents', 'autonomy',
+        'build', 'deliverables', 'analyst', 'planner', 'agents', 'autonomy',
       ]);
       expect(DEFAULT_HIDDEN_MODULES).not.toContain('chat');
       expect(DEFAULT_HIDDEN_MODULES).not.toContain('settings');

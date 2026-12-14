@@ -45,8 +45,8 @@ const AppSidebar: React.FC = () => {
 
     return (
       <aside
-        className="hidden md:flex flex-col w-[220px] shrink-0 min-h-0"
-        style={{ background: 'var(--gia-surface)', borderRight: '1px solid var(--gia-border)' }}
+        className="hidden md:flex flex-col w-[220px] shrink-0 min-h-0 gia-glass"
+        style={{ background: 'color-mix(in srgb, var(--gia-surface) 72%, transparent)', backdropFilter: 'blur(16px) saturate(1.15)', borderRight: '1px solid var(--gia-border)' }}
       >
         <div className="flex items-center justify-between px-3 h-12 shrink-0" style={{ borderBottom: '1px solid var(--gia-border)' }}>
           <span className="gia-display text-[15px] leading-none" style={{ color: 'var(--gia-text)' }}>GIA</span>
@@ -142,8 +142,8 @@ const AppSidebar: React.FC = () => {
 
   return (
     <aside
-      className="hidden md:flex flex-col items-center py-3 gap-1 w-[64px] shrink-0"
-      style={{ background: 'var(--gia-surface)', borderRight: '1px solid var(--gia-border)' }}
+      className="hidden md:flex flex-col items-center py-3 gap-1 w-[64px] shrink-0 gia-glass"
+      style={{ background: 'color-mix(in srgb, var(--gia-surface) 72%, transparent)', backdropFilter: 'blur(16px) saturate(1.15)', borderRight: '1px solid var(--gia-border)' }}
     >
       <button
         onClick={startFresh}

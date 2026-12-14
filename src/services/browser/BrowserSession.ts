@@ -551,6 +551,21 @@ class BrowserSession {
     return { ok: true, message: `Went ${where} to ${tab.url}.` };
   }
 
+  /** Type a URL into a tab that is already open. The panel uses this. */
+  async visit(tabId: string, rawUrl: string): Promise<OpResult> {
+    const tab = this.get(tabId);
+    if (!tab) return { ok: false, message: `No tab ${tabId}. ${this.hint()}`, reason: 'unknown_tab' };
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return { ok: false, message: 'No address.', reason: 'fetch_failed' };
+    const url = /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    try {
+      await this.navigate(tab, url);
+      return { ok: true, message: `Opened ${tab.url} in tab ${tab.id}.` };
+    } catch (e) {
+      return { ok: false, reason: 'fetch_failed', message: e instanceof Error ? e.message : 'Navigation failed' };
+    }
+  }
+
   /** Session facts worth showing: history depth and what cookies are held. */
   describe(tabId: string): OpResult {
     const tab = this.get(tabId);

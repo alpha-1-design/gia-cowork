@@ -37,6 +37,7 @@ export const CORE_TOOL_IDS: ReadonlySet<string> = new Set([
   'terminal_run',
   'terminal_status',
   'terminal_kill',
+  'code_execution',
   // What she changed, and how to put it back. Proof and undo stay on the
   // first page so a wide edit is not a trap.
   'list_file_changes',

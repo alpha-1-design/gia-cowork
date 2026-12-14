@@ -26,6 +26,12 @@ export const controlTools: Tool[] = [
       }
       const validatedModule = validationResult.data.module;
       const store = useGiaStore.getState();
+      if (validatedModule === 'writer') {
+        store.setModule('chat');
+        store.setSkill('gia-writer');
+        store.addNotification('Writing stays in this chat.');
+        return { success: true, content: 'There is no Writer room. This chat is using the writing skill — draft it here.' };
+      }
       store.setModule(validatedModule as Module);
       store.addNotification(`GIA switched to ${validatedModule} module`);
       return { success: true, content: `Switched to ${validatedModule}` };

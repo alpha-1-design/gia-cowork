@@ -10,6 +10,7 @@ import {
   PlugZap, Plug, KeyRound, MessagesSquare, PanelRight, Files as FilesIcon, MoreHorizontal,
 } from 'lucide-react';
 import WorkspaceDock from '../components/WorkspaceDock';
+import { SavedTurnBanner } from '../components/chat/SavedTurnBanner';
 import TimeTravelPanel from '../components/timetravel/TimeTravelPanel';
 import { generateReceipt } from '../services/receipts';
 import BuildStudio from '../components/BuildStudio';
@@ -433,7 +434,7 @@ const [dockOpen, setDockOpen] = React.useState(() => {
           }} />
         </div>
       )}
-      <div className="flex items-center justify-between px-3 h-12 shrink-0 gap-2" style={{ borderBottom: '1px solid var(--gia-border)' }}>
+      <div className="flex items-center justify-between px-3 h-12 shrink-0 gap-2 gia-glass" style={{ borderBottom: '1px solid var(--gia-border)' }}>
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <button onClick={() => setShowHistory(true)} className="shrink-0" title="Chat history" aria-label="Chat history">
             <img
@@ -611,6 +612,8 @@ const [dockOpen, setDockOpen] = React.useState(() => {
           </div>
         </div>
       </div>
+
+      <SavedTurnBanner onContinue={(text) => setInput(text)} />
 
       <div ref={scrollRef} onScroll={handleScroll} onDragEnter={handleDragEnter} onDragLeave={handleDragLeave} onDragOver={handleDragOver} onDrop={handleDrop} className="flex-1 overflow-y-auto pt-4 relative z-0" style={{ paddingBottom: `${inputContainerHeight + 120}px` }}>
         {messages.length === 0 && buildMode && (

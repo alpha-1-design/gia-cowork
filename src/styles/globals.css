@@ -1374,3 +1374,8 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+.gia-glass {
+  background: color-mix(in srgb, var(--gia-surface) 72%, transparent);
+  backdrop-filter: blur(16px) saturate(1.15);
+}

@@ -19,6 +19,10 @@ const BRAND: Record<string, string> = {
   huggingface: '#ffd21e', ollama: '#e5e7eb', lmstudio: '#f59e0b', nvidia: '#76b900',
   local: '#34d399', 'local-llm': '#34d399', cohere: '#d64545', ai21: '#6b7280', perplexity: '#20808d',
   fireworks: '#ef4444', deepinfra: '#8b5cf6', replicate: '#22c55e', meta: '#0866ff',
+  qwen: '#615ced', moonshot: '#111111', kimi: '#111111', minimax: '#f43f5e',
+  zai: '#18181b', sambanova: '#ee2b2b', siliconflow: '#4f46e5',
+  'github-copilot': '#6e40c9', github: '#e6edf3', azure: '#0078d4',
+  bedrock: '#ff9900', vercel: '#e5e7eb',
 };
 
 // ── Official simple-icons marks (real brand logos) ──────────────────────────
@@ -89,26 +93,38 @@ const Monogram: React.FC<{ id: string; size: number; color: string }> = ({ id, s
   </span>
 );
 
+function brandColor(id: string): string {
+  if (BRAND[id]) return BRAND[id];
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+  return `hsl(${h % 360} 58% 62%)`;
+}
+
+const SIMPLE_IDS = new Set([
+  'anthropic', 'deepseek', 'gemini', 'google', 'openrouter', 'xai',
+  'huggingface', 'ollama', 'lmstudio', 'nvidia', 'perplexity', 'replicate', 'meta',
+]);
+
 function resolveIcon(id: string): { node: React.ReactElement; color: string } {
-  const color = BRAND[id] ?? '#a855f7';
+  const color = brandColor(id);
   const map: Record<string, React.ReactElement> = {
     openai: <OpenAIMark size={0} color={color} />,
     opencode: <OpenCodeMark size={0} color={color} />,
     groq: <GroqMark size={0} color={color} />,
     cerebras: <CerebrasMark size={0} color={color} />,
     mistral: <MistralMark size={0} color={color} />,
-    togetherai: <Monogram id="togetherai" size={0} color={color} />,
-    cohere: <Monogram id="cohere" size={0} color={color} />,
-    fireworks: <Monogram id="fireworks" size={0} color={color} />,
-    deepinfra: <Monogram id="deepinfra" size={0} color={color} />,
-    ai21: <Monogram id="ai21" size={0} color={color} />,
+    togetherai: <Monogram id="T" size={0} color={color} />,
+    cohere: <Monogram id="C" size={0} color={color} />,
+    fireworks: <Monogram id="F" size={0} color={color} />,
+    deepinfra: <Monogram id="D" size={0} color={color} />,
+    ai21: <Monogram id="A" size={0} color={color} />,
     local: <LocalLLMMark size={0} color={color} />,
     'local-llm': <LocalLLMMark size={0} color={color} />,
     'local_llm': <LocalLLMMark size={0} color={color} />,
   };
-  const node = map[id];
-  if (node) return { node, color };
-  return { node: <SimpleIcon id={id} size={0} color={color} />, color };
+  if (map[id]) return { node: map[id], color };
+  if (SIMPLE_IDS.has(id)) return { node: <SimpleIcon id={id} size={0} color={color} />, color };
+  return { node: <Monogram id={id} size={0} color={color} />, color };
 }
 
 const ProviderIcon: React.FC<ProviderIconProps> = ({ provider, size = 18, className, bare = false }) => {

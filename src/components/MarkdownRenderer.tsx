@@ -361,6 +361,18 @@ const MarkdownRenderer: React.FC<Props> = ({ content, className = '', sources })
         nodes.push(<MermaidRenderer key={`mm-${i}`} definition={codeLines.join('\n')} />);
       } else if (lang === 'svg' || lang === 'svg+xml') {
         nodes.push(<InlineSvg key={`svg-${i}`} svg={codeLines.join('\n')} />);
+      } else if (lang === 'video') {
+        const src = codeLines.map(l => l.trim()).find(Boolean) ?? '';
+        nodes.push(
+          <video
+            key={`vid-${i}`}
+            src={src}
+            controls
+            playsInline
+            className="my-3 w-full rounded-xl"
+            style={{ maxHeight: 420, background: '#000', border: '1px solid var(--gia-border)' }}
+          />,
+        );
       } else if (lang === 'visual') {
         nodes.push(<VisualRenderer key={`vis-${i}`} code={codeLines.join('\n')} incomplete={!fenceClosed} />);
       } else if (lang === 'suggestions') {

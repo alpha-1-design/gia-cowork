@@ -129,25 +129,116 @@ function GoalCard({ goal }: { goal: Goal }) {
   );
 }
 
+function scheduleLabel(goal: Goal): string {
+  const tag = goal.tags.find((t) => t.startsWith('every:'));
+  if (!tag) return 'When you run it';
+  if (tag.endsWith('15m')) return 'Every 15 minutes';
+  if (tag.endsWith('1h')) return 'Every hour';
+  if (tag.endsWith('1d')) return 'Every day';
+  return 'On a timer';
+}
+
+function FlowBoard({ goal, onRun }: { goal: Goal; onRun: () => void }) {
+  const plan = useAutonomyStore((s) => s.plans.find((p) => p.goalId === goal.id));
+  const steps = plan?.steps ?? [];
+  const nodes: { key: string; kind: string; label: string; hot: boolean }[] = [
+    { key: 'trigger', kind: 'Trigger', label: scheduleLabel(goal), hot: true },
+    ...steps.map((step) => ({
+      key: step.id,
+      kind: 'Step',
+      label: step.description,
+      hot: step.status === 'in_progress' || step.status === 'completed',
+    })),
+    { key: 'done', kind: 'End', label: goal.status === 'completed' ? 'Finished' : 'Waiting', hot: goal.status === 'completed' },
+  ];
+
+  return (
+    <div className="pt-2">
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <div className="min-w-0">
+          <p className="text-[13px] font-medium truncate" style={{ color: 'var(--gia-text)' }}>{goal.title}</p>
+          <p className="text-[10px] truncate" style={{ color: 'var(--gia-muted)' }}>{goal.progress}% · {goal.status}</p>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          <button type="button" onClick={onRun} className="text-[10px] px-2 py-1 rounded-md inline-flex items-center gap-1" style={{ border: '1px solid var(--gia-border)', color: 'var(--gia-text)' }}>
+            <Play size={10} /> Run next
+          </button>
+          {goal.status === 'active' ? (
+            <button type="button" onClick={() => useAutonomyStore.getState().setGoalStatus(goal.id, 'paused')} className="text-[10px] px-2 py-1 rounded-md" style={{ border: '1px solid var(--gia-border)', color: 'var(--gia-muted)' }}>Pause</button>
+          ) : goal.status === 'paused' ? (
+            <button type="button" onClick={() => useAutonomyStore.getState().setGoalStatus(goal.id, 'active')} className="text-[10px] px-2 py-1 rounded-md" style={{ border: '1px solid var(--gia-border)', color: 'var(--gia-text)' }}>Resume</button>
+          ) : null}
+          <button type="button" onClick={() => useAutonomyStore.getState().removeGoal(goal.id)} className="text-[10px] px-2 py-1 rounded-md" style={{ border: '1px solid var(--gia-border)', color: '#f87171' }} aria-label="Remove flow">
+            <Trash2 size={10} />
+          </button>
+        </div>
+      </div>
+      <div className="overflow-x-auto pb-2">
+        <div className="flex items-stretch min-w-max">
+          {nodes.map((node, i) => (
+            <React.Fragment key={node.key}>
+              {i > 0 && <div className="w-6 self-center h-px shrink-0" style={{ background: 'var(--gia-border-2)' }} />}
+              <div
+                className="w-[148px] rounded-lg px-2.5 py-2"
+                style={{
+                  background: 'color-mix(in srgb, var(--gia-surface) 78%, transparent)',
+                  border: `1px solid ${node.hot ? 'var(--gia-border-2)' : 'var(--gia-border)'}`,
+                  backdropFilter: 'blur(10px)',
+                }}
+              >
+                <p className="text-[9px] uppercase tracking-wider" style={{ color: 'var(--gia-muted-2)' }}>{node.kind}</p>
+                <p className="text-[11px] leading-snug mt-1" style={{ color: 'var(--gia-text)' }}>{node.label}</p>
+              </div>
+            </React.Fragment>
+          ))}
+        </div>
+      </div>
+      {goal.description && (
+        <p className="text-[11px] leading-relaxed" style={{ color: 'var(--gia-muted)' }}>{goal.description}</p>
+      )}
+    </div>
+  );
+}
+
 export default function AutonomyModule() {
   const [showCreate, setShowCreate] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState<'low' | 'medium' | 'high' | 'critical'>('medium');
+  const [every, setEvery] = useState<'off' | '15m' | '1h' | '1d'>('off');
   const [creating, setCreating] = useState(false);
 
   const { goals, config, setConfig, getActiveGoals } = useAutonomyStore();
   const activeGoals = getActiveGoals();
   const completedGoals = goals.filter(g => g.status === 'completed' || g.status === 'failed');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = goals.find(g => g.id === selectedId) ?? activeGoals[0] ?? goals[0] ?? null;
+
+  React.useEffect(() => {
+    if (!config.enabled) return;
+    const tick = window.setInterval(() => {
+      const now = Date.now();
+      const due = useAutonomyStore.getState().goals.some((g) => {
+        if (g.status !== 'active') return false;
+        const everyTag = g.tags.find((t) => t.startsWith('every:'));
+        if (!everyTag) return false;
+        const ms = everyTag.endsWith('15m') ? 15 * 60_000 : everyTag.endsWith('1h') ? 3_600_000 : everyTag.endsWith('1d') ? 86_400_000 : 0;
+        return ms > 0 && now - g.updated >= ms;
+      });
+      if (due) void autonomousAgent.processNextActionableStep();
+    }, 30_000);
+    return () => window.clearInterval(tick);
+  }, [config.enabled]);
 
   const handleCreate = async () => {
     if (!title.trim()) return;
     setCreating(true);
     try {
-      await autonomousAgent.createGoal(title, description, priority);
+      const id = await autonomousAgent.createGoal(title, description, priority);
+      if (every !== 'off') useAutonomyStore.getState().updateGoal(id, { tags: [`every:${every}`] });
       setTitle('');
       setDescription('');
-      setPriority('medium');
+      setEvery('off');
       setShowCreate(false);
     } catch (e) {
       console.error('Failed to create goal:', e);
@@ -220,6 +311,18 @@ export default function AutonomyModule() {
                   <option value="high">High</option>
                   <option value="critical">Critical</option>
                 </select>
+                <select
+                  value={every}
+                  onChange={e => setEvery(e.target.value as typeof every)}
+                  className="text-[10px] px-2 py-1 rounded-lg outline-none"
+                  style={{ background: 'var(--gia-surface)', color: 'var(--gia-text)', border: '1px solid var(--gia-border)' }}
+                  aria-label="Repeat"
+                >
+                  <option value="off">Once</option>
+                  <option value="15m">Every 15 min</option>
+                  <option value="1h">Hourly</option>
+                  <option value="1d">Daily</option>
+                </select>
                 <button
                   onClick={handleCreate}
                   disabled={creating || !title.trim()}
@@ -234,34 +337,44 @@ export default function AutonomyModule() {
         )}
       </AnimatePresence>
 
-      <div className="flex-1 overflow-y-auto px-3 space-y-1.5 pb-4">
-        <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider px-1 pt-1 pb-1" style={{ color: 'var(--gia-muted-2)' }}>
-          <ListTodo size={12} />
-          Active Goals ({activeGoals.length})
-        </div>
-
-        {activeGoals.length === 0 && (
-          <div className="flex flex-col items-center justify-center py-8 gap-2">
+      <div className="flex-1 overflow-y-auto px-3 pb-4">
+        {selected ? (
+          <FlowBoard
+            goal={selected}
+            onRun={() => { void autonomousAgent.processNextActionableStep(); }}
+          />
+        ) : (
+          <div className="flex flex-col items-center justify-center py-10 gap-2">
             <Target size={24} style={{ color: 'var(--gia-muted-2)' }} />
-            <p className="text-[11px]" style={{ color: 'var(--gia-muted-2)' }}>No active goals</p>
-            <p className="text-[10px]" style={{ color: 'var(--gia-muted)' }}>Create a goal and GIA will autonomously plan and execute it</p>
+            <p className="text-[12px]" style={{ color: 'var(--gia-text)' }}>No flows yet</p>
+            <p className="text-[11px] max-w-[260px] text-center leading-relaxed" style={{ color: 'var(--gia-muted)' }}>
+              A flow is a trigger, then the steps she will take. Turn Autonomy on and she runs the next step herself.
+            </p>
           </div>
         )}
 
-        {activeGoals.map(goal => (
-          <GoalCard key={goal.id} goal={goal} />
-        ))}
-
-        {completedGoals.length > 0 && (
-          <>
-            <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider px-1 pt-3 pb-1" style={{ color: 'var(--gia-muted-2)' }}>
-              <CheckCircle size={12} />
-              History ({completedGoals.length})
-            </div>
-            {completedGoals.map(goal => (
-              <GoalCard key={goal.id} goal={goal} />
+        {goals.length > 1 && (
+          <div className="flex flex-wrap gap-1.5 mt-2">
+            {goals.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => setSelectedId(g.id)}
+                className="text-[10px] px-2 py-1 rounded-md truncate max-w-[160px]"
+                style={{
+                  background: g.id === selected?.id ? 'var(--gia-surface-3)' : 'transparent',
+                  color: 'var(--gia-text)',
+                  border: '1px solid var(--gia-border)',
+                }}
+              >
+                {g.title}
+              </button>
             ))}
-          </>
+          </div>
+        )}
+
+        {completedGoals.length > 0 && selected && selected.status !== 'completed' && selected.status !== 'failed' && (
+          <p className="text-[10px] mt-3" style={{ color: 'var(--gia-muted-2)' }}>{completedGoals.length} finished</p>
         )}
       </div>
 

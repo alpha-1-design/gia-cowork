@@ -29,6 +29,7 @@ vi.mock('../brain/ResilientRelay', () => ({
   isRetryableServerError: (msg: string) => /502|503|504|timeout/.test(msg),
   saveCheckpoint: vi.fn(),
   clearCheckpoint: vi.fn(),
+  pickFallbackProvider: () => null,
 }));
 
 vi.mock('../brain/network', () => ({

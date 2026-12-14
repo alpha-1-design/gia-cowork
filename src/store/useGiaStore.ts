@@ -19,7 +19,7 @@ export type Module = 'chat' | 'writer' | 'analyst' | 'planner' | 'settings' | 'e
 /** Side rooms stay in the app. They are off the rail until someone turns them
  *  back on in Settings. Chat is the agent. Settings is how you get the rooms back. */
 export const DEFAULT_HIDDEN_MODULES: Module[] = [
-  'build', 'deliverables', 'analyst', 'writer', 'planner', 'agents', 'autonomy',
+  'build', 'deliverables', 'analyst', 'planner', 'agents', 'autonomy',
 ];
 export type IntentState = 'idle' | 'typing' | 'analyst' | 'writer' | 'planner' | 'thinking' | 'responding';
 export type ThinkingPhase = 'gathering' | 'analyzing' | 'coding' | 'writing' | 'searching' | 'planning' | 'reasoning' | 'processing' | 'idle';
@@ -1482,7 +1482,7 @@ export const useGiaStore = create<GiaState>()(
     }),
     {
       name: 'gia-store-v3',
-      version: 6,
+      version: 7,
       storage: createJSONStorage(() => idbStorage),
       migrate: (persistedState: unknown, version: number) => {
         // v4 no longer rewrites `dark` to Obsidian Aurora. Dark is the clean
@@ -1550,6 +1550,14 @@ export const useGiaStore = create<GiaState>()(
             if (typeof state.currentModule === 'string' && DEFAULT_HIDDEN_MODULES.includes(state.currentModule as Module)) {
               state.currentModule = 'chat';
             }
+          }
+        }
+        // v7: Writer is not a room. Drafts happen in Chat.
+        if (version < 7 && persistedState && typeof persistedState === 'object') {
+          const state = persistedState as Record<string, unknown>;
+          if (state.currentModule === 'writer') state.currentModule = 'chat';
+          if (Array.isArray(state.hiddenModules)) {
+            state.hiddenModules = state.hiddenModules.filter((m) => m !== 'writer');
           }
         }
         return persistedState as Record<string, unknown>;
