@@ -17,6 +17,7 @@ const messagingStatus: Tool = {
   id: 'messaging_status',
   name: 'messaging_status',
   description: 'Check the status of messaging channels (Telegram/WhatsApp). Shows which channels are connected, whether polling is active, and mention mode.',
+  schema: { type: 'object', properties: {} },
   execute: async () => {
     const channels = messagingBridge.getChannels();
     if (channels.length === 0) {
@@ -74,7 +75,7 @@ const messagingSetupTelegram: Tool = {
 const messagingSetupWhatsApp: Tool = {
   id: 'messaging_setup_whatsapp',
   name: 'messaging_setup_whatsapp',
-  description: 'Configure WhatsApp for GIA notifications (one-way only). GIA can prepare messages that open in WhatsApp via wa.me links — you tap to send. For full two-way chat, use Telegram.',
+  description: 'One-way WhatsApp via a wa.me link the user taps to send. For a real paired account (Baileys QR, two-way), use whatsapp_bridge_start instead and show the code it returns.',
   schema: {
     type: 'object',
     properties: {

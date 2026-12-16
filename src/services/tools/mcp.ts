@@ -36,6 +36,7 @@ export const mcpTools: Tool[] = [
     id: 'mcp_server_list',
     name: 'mcp_server_list',
     description: 'List all configured MCP servers and their connection status.',
+    schema: { type: 'object', properties: {} },
     execute: async () => {
       const servers = useMCPStore.getState().servers;
       if (servers.length === 0) {

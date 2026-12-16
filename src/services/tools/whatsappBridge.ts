@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import QRCode from 'qrcode';
 import { whatsAppBridgeService } from '../WhatsAppBridgeService';
 import { defineTool } from './defineTool';
 import type { ToolResult } from './types';
@@ -26,6 +27,7 @@ const whatsappBridgeStartTool = defineTool({
   name: 'whatsapp_bridge_start',
   description:
     'Start the local WhatsApp bridge. On first run this shows a QR code to pair a real WhatsApp account (Baileys sidecar), enabling true two-way messaging with GIA. Use whatsapp_bridge_status to see pairing progress.',
+  input: z.object({}),
   execute: async () => {
     if (!whatsAppBridgeService.available()) return bridgeUnavailable();
     try {
@@ -43,13 +45,21 @@ const whatsappBridgeStatusTool = defineTool({
   id: 'whatsapp_bridge_status',
   name: 'whatsapp_bridge_status',
   description: 'Check the WhatsApp bridge state: connected (with the paired number), pairing (QR pending), or stopped.',
+  input: z.object({}),
   execute: async () => {
     if (!whatsAppBridgeService.available()) return bridgeUnavailable();
     try {
       const status = await whatsAppBridgeService.status();
       if (!status) return { success: false, content: '', error: 'Bridge is not reachable — start it with whatsapp_bridge_start.' };
       if (status.connected) return { success: true, content: `WhatsApp bridge is **connected** (${status.jid || 'account paired'}).` };
-      if (status.pairing) return { success: true, content: 'WhatsApp bridge is **pairing** — scan the QR code shown by the app to connect the account.' };
+      if (status.pairing && status.qr) {
+        const dataUrl = await QRCode.toDataURL(status.qr, { margin: 1, width: 240 });
+        return {
+          success: true,
+          content: `WhatsApp is waiting for a scan. Open WhatsApp on the phone, then Linked devices, then scan this.\n\n![WhatsApp pairing code](${dataUrl})`,
+        };
+      }
+      if (status.pairing) return { success: true, content: 'WhatsApp bridge is **pairing**. The code is not ready yet — check status again in a few seconds.' };
       return { success: true, content: 'WhatsApp bridge is running but **not connected**. Pair an account or stop it with whatsapp_bridge_stop.' };
     } catch (e) {
       return { success: false, content: '', error: e instanceof Error ? e.message : String(e) };
@@ -61,6 +71,7 @@ const whatsappBridgeStopTool = defineTool({
   id: 'whatsapp_bridge_stop',
   name: 'whatsapp_bridge_stop',
   description: 'Stop the local WhatsApp bridge and disconnect the paired account.',
+  input: z.object({}),
   execute: async () => {
     if (!whatsAppBridgeService.available()) return bridgeUnavailable();
     try {

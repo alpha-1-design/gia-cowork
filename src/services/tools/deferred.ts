@@ -54,9 +54,21 @@ export const CORE_TOOL_IDS: ReadonlySet<string> = new Set([
   'task_update',
   'task_delete',
   'task_move',
-  // Messaging + user interaction
+  // Messaging + user interaction. Channels are opt-in: she can start them
+  // when asked, and the pairing code has to come back in the chat.
   'messaging_send',
+  'messaging_status',
+  'messaging_setup_telegram',
+  'whatsapp_bridge_start',
+  'whatsapp_bridge_status',
   'request_clarification',
+  // Skills, MCP, and changing herself — the same loop, not a settings tour.
+  'skill_list',
+  'skill_activate',
+  'mcp_server_list',
+  'mcp_server_add',
+  'selfbuild_plan',
+  'screenshot',
   // The searcher itself — always available so deferred mode is escapable.
   'tool_search',
 ]);

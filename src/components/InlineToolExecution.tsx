@@ -6,6 +6,32 @@ import type { ProtocolProposal } from '../types/protocol';
 import { TOOL_LABELS } from '../utils/toolLabels';
 import { useProtocolStore } from '../store/useProtocolStore';
 import { ClaudeTerminalBlock } from './ClaudeTerminalBlock';
+import MarkdownRenderer from './MarkdownRenderer';
+
+function presentable(text: string): boolean {
+  return /```|^#{1,3} |!\[[^\]]*\]\(|\*\*[^*]+\*\*/m.test(text);
+}
+
+export function ToolResultBody({ text }: { text: string }) {
+  if (!presentable(text)) {
+    return (
+      <pre
+        className="text-[10px] leading-relaxed whitespace-pre-wrap font-mono p-2 rounded-lg mt-1 max-h-64 overflow-y-auto"
+        style={{ background: 'var(--gia-surface-2)', color: 'var(--gia-muted)', border: '1px solid var(--gia-border)' }}
+      >
+        {text}
+      </pre>
+    );
+  }
+  return (
+    <div
+      className="text-[12px] leading-relaxed p-2 rounded-lg mt-1 max-h-[420px] overflow-y-auto"
+      style={{ background: 'var(--gia-surface-2)', color: 'var(--gia-text)', border: '1px solid var(--gia-border)' }}
+    >
+      <MarkdownRenderer content={text} />
+    </div>
+  );
+}
 
 const STATE_CFG: Record<string, { label: string; color: string }> = {
   proposed:  { label: 'Proposed',  color: '#3b82f6' },
@@ -321,19 +347,13 @@ const InlineToolExecution: React.FC<InlineToolExecutionProps> = ({ protocol, ind
               </button>
               <AnimatePresence>
                 {expandOutput && (
-                  <motion.pre
+                  <motion.div
                     initial={{ opacity: 0, height: 0 }}
                     animate={{ opacity: 1, height: 'auto' }}
                     exit={{ opacity: 0, height: 0 }}
-                    className="text-[10px] leading-relaxed whitespace-pre-wrap font-mono p-2 rounded-lg mt-1 max-h-40 overflow-y-auto"
-                    style={{
-                      background: 'var(--gia-surface-2)',
-                      color: 'var(--gia-muted)',
-                      border: '1px solid var(--gia-border)',
-                    }}
                   >
-                    {protocol.result}
-                  </motion.pre>
+                    <ToolResultBody text={protocol.result} />
+                  </motion.div>
                 )}
               </AnimatePresence>
             </div>

@@ -12,6 +12,7 @@ const skillList: Tool = {
   id: 'skill_list',
   name: 'skill_list',
   description: 'List all installed skills, their categories, and which one is currently active.',
+  schema: { type: 'object', properties: {} },
   execute: async () => {
     const { skills, activeSkillId } = useGiaStore.getState();
     if (!skills || skills.length === 0) {

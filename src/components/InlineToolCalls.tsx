@@ -6,6 +6,7 @@ import { TOOL_LABELS } from '../utils/toolLabels';
 import type { ProtocolProposal } from '../types/protocol';
 import { rendererRegistry } from '../services/mcp/RendererRegistry';
 import { ClaudeTerminalBlock } from './ClaudeTerminalBlock';
+import { ToolResultBody } from './InlineToolExecution';
 
 const STATUS_LABELS: Record<string, string> = {
   send_whatsapp: 'WhatsApp message prepared', send_email: 'Email composed',
@@ -173,20 +174,8 @@ const ProtocolCard: React.FC<{ protocol: ProtocolProposal; idx: number }> = ({ p
                     }}
                   />
                 )}
-                {!protocol.structuredResult && (
-                  <motion.pre
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
-                    exit={{ opacity: 0, height: 0 }}
-                    className="text-[10px] leading-relaxed whitespace-pre-wrap font-mono p-2 rounded-lg mt-1 max-h-40 overflow-y-auto"
-                    style={{
-                      background: 'var(--gia-surface-2)',
-                      color: 'var(--gia-muted)',
-                      border: '1px solid var(--gia-border)',
-                    }}
-                  >
-                    {protocol.result}
-                  </motion.pre>
+                {!protocol.structuredResult && protocol.result && (
+                  <ToolResultBody text={protocol.result} />
                 )}
               </motion.div>
             )}
