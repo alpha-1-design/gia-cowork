@@ -1163,6 +1163,14 @@ mod tests {
     }
 
     #[test]
+    fn sudo_wrapper_does_not_widen_a_benign_grant() {
+        let state = GateState::default();
+        state.grant("rm -rf /tmp/build", true);
+        assert!(state.check("rm -rf /tmp/build").is_ok());
+        assert!(state.check("sudo rm -rf /").is_err());
+    }
+
+    #[test]
     fn prompt_round_trip_via_decide() {
         let state = GateState::default();
         let err = state.check("sudo apt install ripgrep").unwrap_err();
