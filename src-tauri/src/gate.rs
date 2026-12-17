@@ -451,6 +451,98 @@ fn nested_substitution(seg: &Segment) -> bool {
     seg.lower.contains("$(") || seg.lower.contains('`')
 }
 
+/// Quote-aware scan of the raw line for redirects, mirroring the TS advisory
+/// layer. `split_segments` blanks quoted regions so a `;` inside a string is
+/// not a separator, which also hides the redirect target behind the quotes
+/// (`echo x > "/etc/passwd"`). This function reads the raw text and tracks
+/// quote state itself, so a quoted target is still judged.
+fn raw_redirect_risk(command: &str) -> Option<Severity> {
+    const SYSTEM_PREFIXES: [&str; 15] = [
+        "/etc", "/usr", "/bin", "/sbin", "/boot", "/lib", "/var", "/proc", "/sys",
+        "/System", "/Library", "/Applications", "/private/etc",
+        "c:\\windows", "c:\\program files",
+    ];
+    const HOME_PREFIXES: [&str; 3] = ["/home", "/users", "c:\\users"];
+
+    let bytes: Vec<char> = command.chars().collect();
+    let mut quote: Option<char> = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        let c = bytes[i];
+        match quote {
+            Some(q) => {
+                if c == q {
+                    quote = None;
+                }
+                i += 1;
+                continue;
+            }
+            None => {
+                if c == '\'' || c == '"' {
+                    quote = Some(c);
+                    i += 1;
+                    continue;
+                }
+                if c == '>' {
+                    // skip the operator and any whitespace, then take the next token
+                    let mut j = i + 1;
+                    while j < bytes.len() && bytes[j].is_whitespace() {
+                        j += 1;
+                    }
+                    if j < bytes.len() && bytes[j] == '>' {
+                        j += 1;
+                        while j < bytes.len() && bytes[j].is_whitespace() {
+                            j += 1;
+                        }
+                    }
+                    let start = j;
+                    while j < bytes.len()
+                        && !bytes[j].is_whitespace()
+                        && bytes[j] != '>'
+                        && bytes[j] != ';'
+                        && bytes[j] != '&'
+                        && bytes[j] != '|'
+                    {
+                        j += 1;
+                    }
+                    let target: String = bytes[start..j]
+                        .iter()
+                        .collect::<String>()
+                        .trim_matches(|c| c == '\'' || c == '"')
+                        .replace('\\', "/")
+                        .to_lowercase();
+                    if !target.is_empty() {
+                        let at_boundary = |p: &&str| {
+                            target.len() >= p.len()
+                                && &target[..p.len()] == *p
+                                && (target.len() == p.len() || target.as_bytes()[p.len()] == b'/')
+                        };
+                        let win_system = target.starts_with("c:/windows")
+                            || target.starts_with("c:/program files");
+                        let win_home = target.starts_with("c:/users");
+                        if SYSTEM_PREFIXES.iter().any(at_boundary) || win_system {
+                            return Some(Severity::High);
+                        }
+                        if HOME_PREFIXES.iter().any(at_boundary)
+                            || target.starts_with("~/")
+                            || target.starts_with("$home/")
+                        {
+                            return Some(Severity::Moderate);
+                        }
+                        if win_home {
+                            return Some(Severity::Moderate);
+                        }
+                    }
+                    i = j;
+                    continue;
+                }
+                i += 1;
+            }
+        }
+    }
+    None
+}
+
 /// A redirection's target decides the risk (mirrors the TS redirect
 /// analysis: a write inside a system directory is 'high', into the user's
 /// own files is 'moderate'). Without this, enforcement would be LOOSER
@@ -461,7 +553,7 @@ fn redirect_target_risk(seg: &Segment) -> Option<Severity> {
         "/System", "/Library", "/Applications", "/private/etc",
         "c:\\windows", "c:\\program files",
     ];
-    const HOME_PREFIXES: [&str; 3] = ["/home", "/users", "c:\\users"];
+    const HOME_PREFIXES: [&str; 4] = ["/home", "/users", "/Users", "c:\\users"];
     for (i, _) in seg.lower.match_indices('>') {
         let rest = seg.lower[i + 1..].trim_start();
         let rest = rest.strip_prefix('>').unwrap_or(rest).trim_start();
@@ -563,6 +655,12 @@ pub fn gate_classify(command: &str) -> (Decision, String) {
     }
 
     let mut worst: Option<Severity> = None;
+
+    // Quote-aware redirect scan on the raw line: splitting blanks quoted
+    // regions, so a quoted system target would otherwise be invisible.
+    if let Some(sev) = raw_redirect_risk(command) {
+        worst = Some(sev);
+    }
 
     // Whole-line patterns first, against the untouched text (segment-level
     // token rules deliberately do NOT run on the whole line: `echo npm
@@ -887,6 +985,16 @@ mod tests {
             decision_of("vssadmin delete shadows /all"),
             Decision::Deny
         );
+    }
+
+    #[test]
+    fn quoted_system_redirect_still_prompts() {
+        // REVIEW-1 S1: a redirect target inside quotes must still be judged.
+        assert_eq!(decision_of("echo x > \"/etc/passwd\""), Decision::Prompt);
+        assert_eq!(decision_of("echo x >> '/etc/passwd'"), Decision::Prompt);
+        assert_eq!(decision_of("echo x > \"$HOME/.bashrc\""), Decision::Prompt);
+        // Benign quoted redirects must not prompt.
+        assert_eq!(decision_of("echo x > \"notes/a.txt\""), Decision::Allow);
     }
 
     #[test]

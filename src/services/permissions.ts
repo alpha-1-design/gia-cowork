@@ -90,6 +90,11 @@ export interface PermissionRequest {
   scope: string;
   /** Human phrasing of the scope, shown on the allow buttons. */
   scopeLabel: string;
+  /**
+   * Full command text for terminal calls. The trust layer re-classifies each
+   * segment so a grant for one part of a line cannot cover the rest.
+   */
+  command?: string;
   preview?: PermissionPreview;
   args: Record<string, unknown>;
 }
@@ -331,7 +336,7 @@ const SYSTEM_PREFIXES = [
 
 /** User-owned but still not-this-project: a write here can break unrelated work. */
 const HOME_WRITE_PREFIXES = [
-  '/users', '/home', 'c:/users',
+  '/users', '/home', '/users', 'c:/users',
 ];
 
 /**
@@ -361,7 +366,8 @@ export function analyzePath(rawPath: string): PathAnalysis {
   // Prefixes are pre-lowercased so they compare against the normalised path.
   // Comparing `/Users` against `/users/me/...` never matches, which silently
   // let every real macOS home path report as a plain project write.
-  if (/^~\//.test(p) || HOME_WRITE_PREFIXES.some(prefix => lower === prefix || lower.startsWith(prefix + '/'))) {
+  if (/^~\//.test(p) || lower.startsWith('/users/') || lower.startsWith('/home/')
+      || HOME_WRITE_PREFIXES.some(prefix => lower === prefix || lower.startsWith(prefix + '/'))) {
     return {
       risk: 'moderate',
       reason: 'Writes outside the project directory, into your personal files.',
@@ -586,16 +592,7 @@ export function classifyToolRequest(
   // ── commands: the text decides ──────────────────────────────────────────
   if (toolId === 'terminal_run' || toolId === 'bash') {
     const command = String(args.command ?? '');
-    const analysis = analyzeCommand(command);
-    return {
-      ...base,
-      risk: analysis.risk,
-      headline: `Runs a shell command on your machine: ${truncate(command, 160) || '(empty)'}`,
-      reasons: analysis.reasons,
-      scope: `command:${commandPrefix(command)}`,
-      scopeLabel: `shell commands starting "${commandPrefix(command) || '(any)'}"`,
-      preview: { kind: 'command', command },
-    };
+    return classifyCommand(command);
   }
 
   // ── everything else: declared baseline, then impact floor ───────────────
@@ -631,6 +628,37 @@ function normalizeScopeRoot(path: string): string {
   const p = (path || '').replace(/\\/g, '/').replace(/\/+$/, '');
   if (!p) return '';
   return parentOf(p);
+}
+
+/**
+ * Classify a shell command. Shared by `classifyToolRequest` and by the trust
+ * layer, which re-classifies every segment of a chained line so a grant on
+ * one segment cannot cover another.
+ */
+export function classifyCommand(command: string): PermissionRequest {
+  const analysis = analyzeCommand(command);
+  const head = truncate(command, 160) || '(empty)';
+  return {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+    toolId: 'terminal_run',
+    toolName: 'Terminal',
+    risk: analysis.risk,
+    headline: `Runs a shell command on your machine: ${head}`,
+    reasons: analysis.reasons,
+    scope: `command:${commandPrefix(command)}`,
+    scopeLabel: `shell commands starting "${commandPrefix(command) || '(any)'}"`,
+    args: { command },
+    // The full text, so the trust layer can re-classify every segment and
+    // notice a dangerous command hiding behind a grant for a benign one.
+    command,
+    preview: { kind: 'command', command },
+  };
+}
+
+/** Classify a single segment of a chained command. */
+export function classifyCommandSegment(segment: string, id: string): PermissionRequest {
+  const req = classifyCommand(segment);
+  return { ...req, id };
 }
 
 /**

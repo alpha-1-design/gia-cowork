@@ -305,8 +305,9 @@ npm run tauri build    # .deb / .AppImage / .rpm
 > Those binaries are gitignored, not committed.
 
 **CI** runs typecheck, frontend build, and `cargo check` on every push; tag
-pushes (`v*.*.*`) build and publish release bundles. CI does **not** currently
-run the vitest suite — run `npm test` locally before pushing.
+pushes (`v*.*.*`) build and publish release bundles. CI runs the vitest
+suite and `cargo check` plus `cargo test`; the Rust gate has unit tests for the
+permission rules.
 
 ---
 
