@@ -13,6 +13,7 @@ import WriterModule from './modules/WriterModule';
 import PlannerModule from './modules/PlannerModule';
 import SettingsModule from './modules/SettingsModule';
 import ErrorBoundary from './components/ErrorBoundary';
+import { DemoScenario } from './components/DemoScenario';
 import ApiKeyInputPanel from './components/ApiKeyInputPanel';
 import FloatingHud from './components/FloatingHud';
 import { SourcesPanel } from './components/SourcesPanel';
@@ -115,6 +116,8 @@ async function checkProviderHealth(provider: string, apiKey: string, model: stri
 
 const ModuleView: React.FC = () => {
   const currentModule = useGiaStore(s => s.currentModule);
+  const demoMode = new URLSearchParams(window.location.search).get('demo') === '1';
+  if (demoMode) return <DemoScenario />;
   const Fallback = () => (
     <div className="flex items-center justify-center h-full">
       <div className="flex flex-col items-center gap-2">
