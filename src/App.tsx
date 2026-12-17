@@ -348,7 +348,9 @@ const App: React.FC = () => {
     useProviderStore.getState().loadProviders().catch(e => logger.error('[App] Failed to load providers:', e));
 
     // Register all tool definitions into the ToolRegistry singleton
-    import('./services/tools/index').then(m => m.registerAllTools());
+    import('./services/tools/index')
+      .then(m => m.registerAllTools())
+      .catch(e => logger.error('[App] Tool registration failed:', e));
 
     // Lazy-loaded service singletons — resolved in parallel, none block first paint
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -368,6 +370,13 @@ const App: React.FC = () => {
     ]).then(([, MCPManager, proactiveEngine, idleManager, SystemService, setSystemContext, wakeLockService, keepaliveService, messagingBridge, backgroundRecovery, selfImprovement]) => {
       svc = { idleManager, SystemService, setSystemContext, wakeLockService, keepaliveService, messagingBridge, backgroundRecovery, proactiveEngine, MCPManager, selfImprovement };
       return svc;
+    }).catch(e => {
+      // A service that fails to load must not leave the app looking fully
+      // booted with half its capabilities missing: log it once and let the
+      // consumers no-op, instead of producing unhandled rejections at every
+      // later `servicesReady.then`.
+      logger.error('[App] Background services failed to load:', e);
+      return null;
     });
 
     void giaCoreServices.onAppStart();
@@ -561,7 +570,9 @@ const App: React.FC = () => {
     import('./services/mcp/Renderers').then(m => { try { m.registerRichRenderers(); } catch (e) { logger.warn('[App] MCP renderers failed:', e); } });
 
     // Deep system embedding — monitor battery, network, and feed into GIA context
-    servicesReady.then(({ SystemService, setSystemContext }) => {
+    servicesReady.then((s) => {
+      if (!s) return;
+      const { SystemService, setSystemContext } = s;
       SystemService.getInfo().then(() => setSystemContext(SystemService.formattedContext));
       SystemService.startMonitoring().then(() => setSystemContext(SystemService.formattedContext));
 
@@ -648,7 +659,10 @@ const App: React.FC = () => {
       }
     });
     cleanupFns.push(() => unsubKeyWatch());
-    servicesReady.then(({ wakeLockService, keepaliveService, idleManager, proactiveEngine, messagingBridge }) => {
+    servicesReady.then((s) => {
+      if (!s) return;
+      const { wakeLockService, keepaliveService, idleManager, proactiveEngine, messagingBridge } = s;
+
       const startLongRunning = async () => {
         if (!useGiaStore.getState().longRunningMode) return;
         await wakeLockService.start();
@@ -720,10 +734,14 @@ try { await localLLMService.unloadModel(); } catch { /* noop */ }
     });
 
     // App lifecycle — persist + recover on resume
-    servicesReady.then(s => s.backgroundRecovery.recover());
+    servicesReady.then((s) => {
+      if (s) s.backgroundRecovery.recover();
+    });
     const visibilityHandler = () => {
       if (document.visibilityState === 'visible') {
-        servicesReady.then(s => s.backgroundRecovery.recover());
+        servicesReady.then((s) => {
+          if (s) s.backgroundRecovery.recover();
+        });
         logger.log('[App] Window focused — checking for interrupted tasks');
       }
     };
