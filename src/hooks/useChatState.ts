@@ -549,6 +549,14 @@ export function useChatState() {
     }
     state.dequeueMessage(next.id);
     setTimeout(() => {
+      // Re-check: the user may have switched chats in the 50 ms between
+      // dequeuing and sending. If so, put the message back rather than
+      // deliver it into the wrong conversation.
+      const now = useGiaStore.getState();
+      if (activeSessionId && next.sessionId && next.sessionId !== now.activeSessionId) {
+        now.enqueueMessage({ ...next, queuedAt: Date.now() });
+        return;
+      }
       genRef.current.handleSend(
         next.text,
         next.attachments as Attachment[],

@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import GiaBrain from '../services/GiaBrain';
 import TTSService from '../services/TTSService';
-import { useGiaStore } from '../store/useGiaStore';
+import { useGiaStore, hasChildren } from '../store/useGiaStore';
 import { useAgentStore } from '../store/useAgentStore';
 import { useProtocolStore } from '../store/useProtocolStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -163,32 +163,36 @@ export function useChatGeneration() {
     }
     TTSService.stop();
     const state = useGiaStore.getState();
-    const session = state.activeSessionId ? state.sessions.find(s => s.id === state.activeSessionId) : undefined;
+    const sessionId = state.activeSessionId;
+    const session = sessionId ? state.sessions.find(s => s.id === sessionId) : undefined;
     if (session) {
       // A single send can fan out into many agents; abort already cleared their
       // controllers. Now clean up every spawned bubble: drop empty ghosts, and
       // append a "stopped" note to any that already had content.
       const activeIds = new Set<string>(activeStreamsRef.current);
       if (streamingMsgId) activeIds.add(streamingMsgId);
+      const branchId = session.currentBranchId;
+      const branch = state.getBranchMessages(sessionId!, branchId);
+      const nodeById = new Map(branch.map(m => [m.id, m]));
       const toDelete = new Set<string>();
       const finalized: { id: string; content: string; thoughts?: string }[] = [];
       for (const id of activeIds) {
-        const node = session.messages.find(m => m.message.id === id);
+        const node = nodeById.get(id);
         if (!node) continue;
-        if (!node.message.content && node.message.thinking) {
+        if (!node.content && node.thinking) {
           toDelete.add(id);
         } else {
           finalized.push({
             id,
-            content: (node.message.content || '') + '\n\n*— Response stopped —*',
-            thoughts: node.message.thoughts,
+            content: (node.content || '') + '\n\n*— Response stopped —*',
+            thoughts: node.thoughts,
           });
         }
       }
       if (toDelete.size || finalized.length) {
         useGiaStore.setState({
           sessions: state.sessions.map((s) => {
-            if (s.id !== state.activeSessionId) return s;
+            if (s.id !== sessionId) return s;
             let messages = s.messages;
             if (toDelete.size) messages = messages.filter(m => !toDelete.has(m.message.id));
             if (finalized.length) {
@@ -203,6 +207,10 @@ export function useChatGeneration() {
         });
       }
     }
+    // Clearing the global busy flag is what lets the queue drain; without it
+    // the app stops accepting new messages and every send is queued forever.
+    state.setGenerationState({ active: false, module: null, sessionId: null, messageId: null });
+    setStreamingMsgIds(new Set());
     setLoading(false);
     setStreamingMsgId(null);
     state.setIntentState('idle');
@@ -232,6 +240,16 @@ export function useChatGeneration() {
     if (!text && sentAttachments.length === 0) return;
 
     const state = useGiaStore.getState();
+
+    // A second send while a turn is running would interleave two streams
+    // into one thread. The queue is the normal path, but retry/edit and a
+    // race in the drain can still reach here, so abort the live turn first.
+    const liveKey = generationKeyRef.current;
+    if (liveKey) {
+      abortGeneration(liveKey);
+      unregisterGenerationController(liveKey);
+      generationKeyRef.current = null;
+    }
 
     // MYELIN easter egg: the self-knowledge question is answered locally from
     // the amendment journal — the truth is already on this machine, no model
@@ -894,6 +912,17 @@ onThought: (thought) => {
     const { webSearch: rawWebSearch, deepSearch, extThinking } = state;
     const webSearch = rawWebSearch || deepSearch;
     if (!state.activeSessionId) return;
+    // Never overwrite an answer that has follow-ups: the new reply would be
+    // parented under the old turn's children, so they would read as answers
+    // to the rewritten question.
+    if (hasChildren(state.sessions.find(s => s.id === state.activeSessionId)?.messages ?? [], id)) {
+      state.addNotification('This answer has follow-ups. Fork the conversation or delete them before retrying.');
+      return;
+    }
+    if (state.generationState.active) {
+      state.addNotification('Wait for the current answer to finish before retrying.');
+      return;
+    }
     const activeBranchId = state.getActiveSession()?.currentBranchId ?? '';
     const msgs = state.getBranchMessages(state.activeSessionId, activeBranchId);
     const msgIndex = msgs.findIndex(m => m.id === id);
