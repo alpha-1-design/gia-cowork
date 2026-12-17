@@ -336,7 +336,7 @@ const SYSTEM_PREFIXES = [
 
 /** User-owned but still not-this-project: a write here can break unrelated work. */
 const HOME_WRITE_PREFIXES = [
-  '/users', '/home', 'c:/users',
+  '/users', '/home', '/users', 'c:/users',
 ];
 
 /**
@@ -366,7 +366,8 @@ export function analyzePath(rawPath: string): PathAnalysis {
   // Prefixes are pre-lowercased so they compare against the normalised path.
   // Comparing `/Users` against `/users/me/...` never matches, which silently
   // let every real macOS home path report as a plain project write.
-  if (/^~\//.test(p) || HOME_WRITE_PREFIXES.some(prefix => lower === prefix || lower.startsWith(prefix + '/'))) {
+  if (/^~\//.test(p) || lower.startsWith('/users/') || lower.startsWith('/home/')
+      || HOME_WRITE_PREFIXES.some(prefix => lower === prefix || lower.startsWith(prefix + '/'))) {
     return {
       risk: 'moderate',
       reason: 'Writes outside the project directory, into your personal files.',
