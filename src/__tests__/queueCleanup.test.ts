@@ -62,4 +62,18 @@ describe('queue scoping', () => {
     s.clearAllQueues();
     expect(useGiaStore.getState().queuedMessages).toEqual([]);
   });
+
+  it('clearAllSessions drops chats, queues and steering notes', () => {
+    const s = useGiaStore.getState();
+    const one = s.createSession();
+    const two = s.createSession();
+    s.enqueueMessage(queued('m1', one, 'one'));
+    s.addSteering(two, 'steer me');
+    s.clearAllSessions();
+    const after = useGiaStore.getState();
+    expect(after.sessions).toEqual([]);
+    expect(after.activeSessionId).toBeNull();
+    expect(after.queuedMessages).toEqual([]);
+    expect(after.steeringNotes).toEqual([]);
+  });
 });

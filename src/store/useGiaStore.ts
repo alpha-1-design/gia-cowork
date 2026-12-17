@@ -688,6 +688,7 @@ interface GiaState {
   deleteSession: (sessionId: string) => void;
   forkSession: (sessionId: string, msgId: string) => string;
   clearSession: (sessionId: string) => void;
+  clearAllSessions: () => void;
   getActiveSession: () => ChatSession | null;
   switchBranch: (sessionId: string, branchId: string) => void;
   getBranchMessages: (sessionId: string, branchId: string) => Message[];
@@ -1292,6 +1293,16 @@ export const useGiaStore = create<GiaState>()(
           ),
           queuedMessages: s.queuedMessages.filter((m) => m.sessionId !== sessionId),
           steeringNotes: s.steeringNotes.filter((n) => n.sessionId !== sessionId),
+        })),
+      // Wiping everything is a separate, explicit action: it must also drop
+      // queued input and steering notes, or the new chat would inherit a
+      // queue of messages that no longer belong to any conversation.
+      clearAllSessions: () =>
+        set((s) => ({
+          sessions: [],
+          activeSessionId: null,
+          queuedMessages: [],
+          steeringNotes: [],
         })),
 
       switchBranch: (sessionId, branchId) =>
