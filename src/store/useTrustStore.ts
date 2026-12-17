@@ -199,7 +199,19 @@ export const useTrustStore = create<TrustStore>()(
         // never ride along in a line the user approved one part of.
         const segments = analyzeCommand(request.command).segments;
         const covered = segments.filter((s) => granted(classifyCommandSegment(s, 'x')));
-        if (covered.length === segments.length) return 'allow';
+        if (covered.length === segments.length) {
+          // Even fully covered commands must not run above the risk the grant
+          // was given for: a grant recorded before a rule got stricter must
+          // not keep authorizing the old, lower-risk reading.
+          let over = false;
+          for (const s of covered) {
+            const req = classifyCommandSegment(s, 'x');
+            const grant = state.grants.find(g => g.scope === req.scope)
+              ?? state.sessionGrants.find(g => g.scope === req.scope);
+            if (grant && riskAtLeast(req.risk, grant.risk) && req.risk !== grant.risk) over = true;
+          }
+          if (!over) return 'allow';
+        }
         let risk = request.risk;
         if (covered.length > 0) {
           let ungranted: RiskLevel = 'none';

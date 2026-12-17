@@ -40,4 +40,12 @@ describe('grants do not chain', () => {
   it('asks when nothing is granted', () => {
     expect(check('rm -rf ~').verdict).toBe('ask');
   });
+
+  it('a grant for a benign rm target does not cover the root', () => {
+    grantAlways('rm -rf /tmp/build');
+    expect(check('rm -rf /tmp/build').verdict).toBe('allow');
+    const root = check('rm -rf /');
+    expect(root.risk).toBe('critical');
+    expect(root.verdict).toBe('ask');
+  });
 });

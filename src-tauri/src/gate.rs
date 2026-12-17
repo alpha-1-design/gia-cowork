@@ -183,6 +183,41 @@ fn vssadmin_delete(seg: &Segment) -> bool {
         || (seg.has_token("delete") && seg.has_token("shadows"))
 }
 
+/// Bulk deletion through find -delete or xargs piped into rm.
+fn bulk_delete(seg: &Segment) -> bool {
+    let lower = seg.lower.as_str();
+    (lower.contains("-delete") || (lower.contains("xargs") && lower.contains("rm")))
+        && !lower.contains("-delete node_modules")
+}
+
+/// Truncate, shred, or tee into a system or home path.
+fn system_write_tool(seg: &Segment, tools: &[&str]) -> bool {
+    let is_tool = tools.iter().any(|t| seg.tokens.iter().any(|x| x == t));
+    if !is_tool {
+        return false;
+    }
+    const SYSTEM: [&str; 8] = ["/etc", "/usr", "/bin", "/sbin", "/var", "/boot", "/lib", "/home"];
+    SYSTEM.iter().any(|p| seg.lower.contains(p))
+}
+
+fn truncate_system_file(seg: &Segment) -> bool {
+    seg.has_token("truncate") && system_write_tool(seg, &["truncate"])
+}
+
+fn shred_system_file(seg: &Segment) -> bool {
+    seg.has_token("shred") && system_write_tool(seg, &["shred"])
+}
+
+fn tee_system_file(seg: &Segment) -> bool {
+    seg.has_token("tee") && system_write_tool(seg, &["tee"])
+}
+
+/// Wipe or discard a block device.
+fn wipe_device(seg: &Segment) -> bool {
+    (seg.has_token("wipefs") || seg.has_token("blkdiscard"))
+        && seg.tokens.iter().any(|t| t.starts_with("/dev/"))
+}
+
 /// Force-kills processes, including ones this app did not start. Mirrors the
 /// TS moderate rule (permissions.ts `kill(all)? -9 | pkill`) — REVIEW-1 S4:
 /// this was the only non-low TS segment rule with no gate counterpart.
@@ -632,6 +667,12 @@ static SEGMENT_RULES: &[Rule] = &[
     Rule { severity: Severity::Moderate, matches: eval_or_source },
     Rule { severity: Severity::Moderate, matches: history_or_shred },
     Rule { severity: Severity::Moderate, matches: force_kill },
+    // ── bulk and irreversible file operations ────────────────────────────
+    Rule { severity: Severity::Critical, matches: bulk_delete },
+    Rule { severity: Severity::High, matches: truncate_system_file },
+    Rule { severity: Severity::High, matches: shred_system_file },
+    Rule { severity: Severity::High, matches: tee_system_file },
+    Rule { severity: Severity::Critical, matches: wipe_device },
 ];
 
 static WHOLE_RULES: &[Rule] = &[
@@ -712,9 +753,99 @@ fn command_scope(command: &str) -> String {
         .iter()
         .skip(2)
         .find(|w| GRANT_DISCRIMINATORS.contains(&w.as_str()));
-    match discriminator {
+    let scoped = match discriminator {
         Some(d) => format!("{stem} {d}"),
         None => stem,
+    };
+    // A grant for `rm -rf build` must not cover `rm -rf /`: the target is
+    // the sentence. Key the grant on the full segment when the target is
+    // dangerous (root, home, glob, traversal, or a variable), mirroring the
+    // TypeScript `commandPrefix`.
+    if is_dangerous_rm(first) {
+        let target = dangerous_rm_target(first);
+        if let Some(t) = target {
+            return format!("{scoped} {t}");
+        }
+    }
+    scoped
+}
+
+/// Tokenize a command line the way a shell would, keeping quoted strings
+/// intact so a target with spaces stays one token.
+fn shell_tokens(command: &str) -> Vec<String> {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    for c in command.chars() {
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            } else {
+                current.push(c);
+            }
+            continue;
+        }
+        if c == '\'' || c == '"' {
+            quote = Some(c);
+            continue;
+        }
+        if c.is_whitespace() {
+            if !current.is_empty() {
+                tokens.push(std::mem::take(&mut current));
+            }
+            continue;
+        }
+        current.push(c);
+    }
+    if !current.is_empty() {
+        tokens.push(current);
+    }
+    tokens
+}
+
+/// Is this an `rm` with recursive/force flags and a dangerous target?
+fn is_dangerous_rm(command: &str) -> bool {
+    dangerous_rm_target(command).is_some()
+}
+
+/// The dangerous target of an `rm -rf`-style command, if any.
+fn dangerous_rm_target(command: &str) -> Option<String> {
+    let tokens = shell_tokens(command);
+    let rm_idx = tokens.iter().position(|t| t == "rm")?;
+    let flag_idx = tokens[rm_idx + 1..]
+        .iter()
+        .position(|t| t.starts_with('-') && (t.contains('r') || t.contains('f')))?;
+    let targets: Vec<&String> = tokens[rm_idx + flag_idx + 2..]
+        .iter()
+        .filter(|t| !t.starts_with('-'))
+        .collect();
+    let last = *targets.last()?;
+    let bare = last.trim_matches('\'').trim_matches('"');
+    let dangerous = bare == "/"
+        || bare == "/*"
+        || bare == "~"
+        || bare == "$HOME"
+        || bare == "${HOME}"
+        || bare.starts_with("~/")
+        || bare.starts_with("$HOME/")
+        || bare.starts_with("${HOME}/")
+        || bare == ".."
+        || bare == "./"
+        || bare.starts_with("../")
+        || bare.starts_with("./..")
+        || bare.starts_with('$')
+        || bare.starts_with("${")
+        || bare.chars().any(|c| "*?[]{}".contains(c))
+        || bare.split('/').any(|p| p == "..");
+    // Absolute paths outside /tmp are treated as outside the project on
+    // purpose, matching the TypeScript classifier.
+    if bare.starts_with('/') && !bare.starts_with("/tmp/") && !bare.starts_with("/var/tmp/") {
+        return Some(last.clone());
+    }
+    if dangerous {
+        Some(last.clone())
+    } else {
+        None
     }
 }
 
@@ -1009,15 +1140,25 @@ mod tests {
     fn deny_blocks_without_grant() {
         let state = GateState::default();
         let err = state.check("rm -rf /").unwrap_err();
-        assert_eq!(err, "GIA_GATE_DENY:rm -rf");
+        assert_eq!(err, "GIA_GATE_DENY:rm -rf /");
     }
 
     #[test]
     fn grant_rescues_deny() {
         let state = GateState::default();
-        state.grant("rm -rf", true);
+        // The grant must be scoped to the target: a blanket `rm -rf` grant
+        // must not cover a delete of the root.
+        state.grant("rm -rf /", true);
         assert!(state.check("rm -rf /").is_ok());
         state.revoke_all();
+        assert!(state.check("rm -rf /").is_err());
+    }
+
+    #[test]
+    fn benign_rm_grant_does_not_cover_root() {
+        let state = GateState::default();
+        state.grant("rm -rf /tmp/build", true);
+        assert!(state.check("rm -rf /tmp/build").is_ok());
         assert!(state.check("rm -rf /").is_err());
     }
 
