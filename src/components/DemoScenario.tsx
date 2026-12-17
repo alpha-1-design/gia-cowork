@@ -1,6 +1,9 @@
 import React from 'react';
 import { ClaudeTerminalBlock } from '../components/ClaudeTerminalBlock';
 import ArtifactsPanel from '../components/ArtifactsPanel';
+import BuildStudio from '../components/BuildStudio';
+import { useGiaStore } from '../store/useGiaStore';
+import { useProviderStore } from '../store/useProviderStore';
 import type { Artifact } from '../store/useGiaStore';
 
 /**
@@ -8,7 +11,32 @@ import type { Artifact } from '../store/useGiaStore';
  * inspected without a model or a shell: a delegation summary, a real
  * terminal block with real command/output, and a real artifact card.
  */
-export const DemoScenario: React.FC = () => {
+export const DemoScenario: React.FC<{ studio?: boolean }> = ({ studio = false }) => {
+  if (studio) {
+    // Seed a real skill and a provider so the studio's gates are exercised
+    // with realistic state, not empty defaults.
+    useGiaStore.setState({
+      activeSkillId: 'core-developer',
+      skills: [
+        { id: 'core-general', name: 'General Assistant', description: 'General.', systemPrompt: '', tools: [], category: 'core' },
+        { id: 'core-developer', name: 'Developer Mode', description: 'Engineering.', systemPrompt: '', tools: [], category: 'dev' },
+      ],
+    } as never);
+    useProviderStore.setState({
+      providers: { openai: { apiKey: 'sk-demo', model: 'gpt-4o', enabled: true } },
+      activeProvider: 'openai',
+      availableModels: { openai: [{ id: 'gpt-4o', label: 'gpt-4o', free: false }] },
+    } as never);
+    return (
+      <div className="h-full" style={{ background: 'var(--gia-bg)' }}>
+        <BuildStudio
+          onClose={() => {}}
+          onStart={() => {}}
+        />
+      </div>
+    );
+  }
+
   const artifacts: Artifact[] = [
     {
       identifier: 'demo-architecture',

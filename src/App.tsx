@@ -117,7 +117,7 @@ async function checkProviderHealth(provider: string, apiKey: string, model: stri
 const ModuleView: React.FC = () => {
   const currentModule = useGiaStore(s => s.currentModule);
   const demoMode = new URLSearchParams(window.location.search).get('demo') === '1';
-  if (demoMode) return <DemoScenario />;
+  if (demoMode) return <DemoScenario studio={new URLSearchParams(window.location.search).get('studio') === '1'} />;
   const Fallback = () => (
     <div className="flex items-center justify-center h-full">
       <div className="flex flex-col items-center gap-2">
