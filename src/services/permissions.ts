@@ -90,6 +90,11 @@ export interface PermissionRequest {
   scope: string;
   /** Human phrasing of the scope, shown on the allow buttons. */
   scopeLabel: string;
+  /**
+   * Full command text for terminal calls. The trust layer re-classifies each
+   * segment so a grant for one part of a line cannot cover the rest.
+   */
+  command?: string;
   preview?: PermissionPreview;
   args: Record<string, unknown>;
 }
@@ -154,8 +159,18 @@ const WHOLE_COMMAND_RULES: CommandRule[] = [
  */
 const SEGMENT_RULES: CommandRule[] = [
   // ── unrecoverable ─────────────────────────────────────────────────────
-  { test: /(^|\s)rm\s+(-[a-zA-Z]*[rf][a-zA-Z]*\s+)+(\/|\/\*|~|\$HOME|\*)(\s|$)/,
+  { test: /\brm\s+(?:[a-zA-Z]*[rf][a-zA-Z]*\s+)+(?:\/|\/\*|~|\$HOME|\*)\s*$/i,
     risk: 'critical', reason: 'Recursive delete aimed at the filesystem root, your home directory, or everything in it.' },
+  { test: /\b(find\s+.*(?:-delete)|xargs\b[^\n]*\brm\b)/,
+    risk: 'critical', reason: 'Bulk deletion via find or xargs — easy to aim at the wrong tree.' },
+  { test: /\btruncate\s+(?:-s\s*0\b[^\n]*\s+)?\/(?:etc|usr|bin|var|boot|lib|home|users)\//,
+    risk: 'high', reason: 'Truncates a system or user file — destroys its contents.' },
+  { test: /\bshred\b[^|;&]*\/(?:etc|usr|bin|var|boot|lib|home|users)\//,
+    risk: 'high', reason: 'Shredded a system or user file — unrecoverable.' },
+  { test: /\btee\b[^|;&]*\/(?:etc|usr|bin|var|boot|lib)\//,
+    risk: 'high', reason: 'Writes into a system directory — this can break the machine.' },
+  { test: /\b(wipefs|blkdiscard)\b[^\n]*\/dev\//,
+    risk: 'critical', reason: 'Wipes or discards a block device — destroys the filesystem on it.' },
   { test: /(^|\s)rm\s+-[a-zA-Z]*r[a-zA-Z]*f?\s+\/(\s|$)/,
     risk: 'critical', reason: 'Recursive delete of /.' },
   { test: /\bdd\b[^|;&]*\bof=\/dev\//,
@@ -279,6 +294,17 @@ export function analyzeCommand(command: string): CommandAnalysis {
     }
   }
 
+  // The regex rules above can't see a target wrapped in quotes or built
+  // from a variable, so ask the helper directly. `rm -rf "$HOME"` and
+  // `rm -rf ..` are the same catastrophe as `rm -rf /`, and they must not
+  // fall through to "runs a command on your machine".
+  for (const segment of segments) {
+    if (dangerousRmTarget(segment)) {
+      record('critical', 'Recursive delete aimed at a path that cannot be resolved to a project folder.');
+      break;
+    }
+  }
+
   // A redirection is a write even when the command reads. Writing inside the
   // project is routine; writing outside it is the dangerous half.
   const redirects = command.match(/>>?\s*([^\s|>]+)/g) || [];
@@ -361,7 +387,8 @@ export function analyzePath(rawPath: string): PathAnalysis {
   // Prefixes are pre-lowercased so they compare against the normalised path.
   // Comparing `/Users` against `/users/me/...` never matches, which silently
   // let every real macOS home path report as a plain project write.
-  if (/^~\//.test(p) || HOME_WRITE_PREFIXES.some(prefix => lower === prefix || lower.startsWith(prefix + '/'))) {
+  if (/^~\//.test(p) || lower.startsWith('/users/') || lower.startsWith('/home/')
+      || HOME_WRITE_PREFIXES.some(prefix => lower === prefix || lower.startsWith(prefix + '/'))) {
     return {
       risk: 'moderate',
       reason: 'Writes outside the project directory, into your personal files.',
@@ -424,8 +451,10 @@ const TOOL_RISK: Record<string, { risk: RiskLevel; headline: (args: Record<strin
     headline: (a) => `Runs code in a sandbox: ${truncate(String(a.code ?? a.command ?? ''), 120)}`,
   },
   build_project: {
-    risk: 'low',
-    headline: () => 'Builds the project. This writes output artifacts to disk.',
+    // The build runs an arbitrary build_command through the terminal, so the
+    // tool is not inherently low-risk: the command is the payload.
+    risk: 'high',
+    headline: (a) => `Builds the project${a.build_command ? ` with: ${String(a.build_command).slice(0, 200)}` : ''}. This writes output artifacts to disk.`,
   },
   forget_memory: {
     risk: 'high',
@@ -586,16 +615,7 @@ export function classifyToolRequest(
   // ── commands: the text decides ──────────────────────────────────────────
   if (toolId === 'terminal_run' || toolId === 'bash') {
     const command = String(args.command ?? '');
-    const analysis = analyzeCommand(command);
-    return {
-      ...base,
-      risk: analysis.risk,
-      headline: `Runs a shell command on your machine: ${truncate(command, 160) || '(empty)'}`,
-      reasons: analysis.reasons,
-      scope: `command:${commandPrefix(command)}`,
-      scopeLabel: `shell commands starting "${commandPrefix(command) || '(any)'}"`,
-      preview: { kind: 'command', command },
-    };
+    return classifyCommand(command);
   }
 
   // ── everything else: declared baseline, then impact floor ───────────────
@@ -634,26 +654,120 @@ function normalizeScopeRoot(path: string): string {
 }
 
 /**
- * The stable prefix of a command, used as a grant key.
- *
- * `git status` and `git push` must not share a grant, so the key is the first
- * two words — binary plus subcommand. That is exactly the granularity a person
- * would say out loud: "yes, let it run git status without asking".
- *
- * But a bare `git push` and `git push --force` are NOT the same sentence, and
- * the destructive one must never ride in under a grant given to the benign
- * one. So after the two-word stem, any token from GRANT_DISCRIMINATORS found
- * in the first segment is appended to the key. A session grant of
- * "command:git push" therefore cannot satisfy "git push --force"; the model
- * has to come back and ask. The list is deliberately small and exact-match:
- * a fuzzy rule here would silently widen every grant, which is the failure
- * this exists to prevent.
+ * Classify a shell command. Shared by `classifyToolRequest` and by the trust
+ * layer, which re-classifies every segment of a chained line so a grant on
+ * one segment cannot cover another.
  */
+export function classifyCommand(command: string): PermissionRequest {
+  const analysis = analyzeCommand(command);
+  const head = truncate(command, 160) || '(empty)';
+  return {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+    toolId: 'terminal_run',
+    toolName: 'Terminal',
+    risk: analysis.risk,
+    headline: `Runs a shell command on your machine: ${head}`,
+    reasons: analysis.reasons,
+    scope: `command:${commandPrefix(command)}`,
+    scopeLabel: `shell commands starting "${commandPrefix(command) || '(any)'}"`,
+    args: { command },
+    // The full text, so the trust layer can re-classify every segment and
+    // notice a dangerous command hiding behind a grant for a benign one.
+    command,
+    preview: { kind: 'command', command },
+  };
+}
+
+/** Classify a single segment of a chained command. */
+export function classifyCommandSegment(segment: string, id: string): PermissionRequest {
+  const req = classifyCommand(segment);
+  return { ...req, id };
+}
+
+// ── dangerous delete targets ────────────────────────────────────────────
+//
+// A grant is keyed on the first two words of a command, so `rm -rf build`
+// and `rm -rf /` share one key. That is fine while the target is a
+// project path, but the target is the whole point: the same flags aimed
+// at the filesystem root are a different sentence. For rm with recursive
+// and force flags we therefore key the grant on the full first segment
+// whenever the target cannot be shown to be a plain project path, so a
+// grant for a build directory never covers a delete of the home directory.
 const GRANT_DISCRIMINATORS = [
   '--force', '--force-with-lease', '--hard', '--no-verify',
   '-f', '-F', '-D', '-d',
 ];
 
+const RM_RECURSIVE_FORCE = /(^|\s)rm\s+-\S*[rf]\S*\s+/;
+
+/**
+ * Is the target of an `rm -rf`-style command something a grant for a
+ * benign target should not cover? Anything with a variable, a glob, a
+ * parent-directory segment, or an absolute/system/home prefix is treated
+ * as dangerous because we cannot resolve it to a project path without
+ * executing it.
+ */
+/**
+ * Split a command line into tokens, keeping quoted strings intact so a
+ * target like "/tmp/my dir" is one token rather than two.
+ */
+function shellTokens(command: string): string[] {
+  const tokens: string[] = [];
+  let current = '';
+  let quote: string | null = null;
+  for (const c of command) {
+    if (quote) {
+      if (c === quote) quote = null;
+      else current += c;
+      continue;
+    }
+    if (c === '"' || c === "'") { quote = c; continue; }
+    if (/\s/.test(c)) {
+      if (current) { tokens.push(current); current = ''; }
+      continue;
+    }
+    current += c;
+  }
+  if (current) tokens.push(current);
+  return tokens;
+}
+
+/**
+ * Is the target of an `rm -rf`-style command something a grant for a
+ * benign target should not cover? Anything with a variable, a glob, a
+ * parent-directory segment, or an absolute/system/home prefix is treated
+ * as dangerous because we cannot resolve it to a project path without
+ * executing it.
+ */
+export function dangerousRmTarget(command: string): boolean {
+  const tokens = shellTokens(command.trim());
+  const rmIdx = tokens.findIndex(t => t === 'rm');
+  if (rmIdx < 0) return false;
+  const flagIdx = tokens.slice(rmIdx + 1).findIndex(t => t.startsWith('-') && /[rf]/.test(t));
+  if (flagIdx < 0) return false;
+  const targets = tokens.slice(rmIdx + flagIdx + 2).filter(t => !t.startsWith('-'));
+  if (targets.length === 0) return false;
+  return targets.some(t => {
+    const bare = t.replace(/^(['"])(.*)\1$/, '$2');
+    // Absolute paths are only dangerous when they leave a plain project
+    // subtree: /tmp and the current directory's siblings are ordinary build
+    // output, / and the home directory are not.
+    if (bare === '/') return true;
+    if (bare.startsWith('/tmp/') || bare.startsWith('/var/tmp/')) return false;
+    if (bare === '~' || bare === '$HOME' || bare === '${HOME}') return true;
+    if (bare.startsWith('~/') || bare.startsWith('$HOME/') || bare.startsWith('${HOME}/')) return true;
+    if (bare === '..' || bare === './' || bare.startsWith('../') || bare.startsWith('./..')) return true;
+    if (bare.startsWith('$') || bare.startsWith('${')) return true;
+    if (/[*?[\]{}]/.test(bare)) return true;
+    if (/(^|\/)\.\.?(\/|$)/.test(bare)) return true;
+    // Any other absolute path is treated as outside the project on purpose:
+    // a grant should not silently cover a directory the user did not name.
+    if (bare.startsWith('/')) return true;
+    return false;
+  });
+}
+
+/** Grant key for a command: the stem, plus the target when deleting dangerously. */
 export function commandPrefix(command: string): string {
   const segments = splitSegments(command || '');
   if (!segments.length) return '';
@@ -662,5 +776,12 @@ export function commandPrefix(command: string): string {
   const discriminator = words
     .slice(2)
     .find(w => GRANT_DISCRIMINATORS.includes(w.toLowerCase()));
-  return discriminator ? `${stem} ${discriminator.toLowerCase()}` : stem;
+  const scoped = discriminator ? `${stem} ${discriminator.toLowerCase()}` : stem;
+  const tokens = shellTokens(segments[0]);
+  const isRm = tokens[0] === 'rm' && tokens.slice(1).some(t => t.startsWith('-') && /[rf]/.test(t));
+  if (isRm && dangerousRmTarget(segments[0])) {
+    const target = tokens.filter(t => !t.startsWith('-')).pop()!;
+    return `${scoped} ${target}`;
+  }
+  return scoped;
 }

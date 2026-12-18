@@ -183,6 +183,41 @@ fn vssadmin_delete(seg: &Segment) -> bool {
         || (seg.has_token("delete") && seg.has_token("shadows"))
 }
 
+/// Bulk deletion through find -delete or xargs piped into rm.
+fn bulk_delete(seg: &Segment) -> bool {
+    let lower = seg.lower.as_str();
+    (lower.contains("-delete") || (lower.contains("xargs") && lower.contains("rm")))
+        && !lower.contains("-delete node_modules")
+}
+
+/// Truncate, shred, or tee into a system or home path.
+fn system_write_tool(seg: &Segment, tools: &[&str]) -> bool {
+    let is_tool = tools.iter().any(|t| seg.tokens.iter().any(|x| x == t));
+    if !is_tool {
+        return false;
+    }
+    const SYSTEM: [&str; 8] = ["/etc", "/usr", "/bin", "/sbin", "/var", "/boot", "/lib", "/home"];
+    SYSTEM.iter().any(|p| seg.lower.contains(p))
+}
+
+fn truncate_system_file(seg: &Segment) -> bool {
+    seg.has_token("truncate") && system_write_tool(seg, &["truncate"])
+}
+
+fn shred_system_file(seg: &Segment) -> bool {
+    seg.has_token("shred") && system_write_tool(seg, &["shred"])
+}
+
+fn tee_system_file(seg: &Segment) -> bool {
+    seg.has_token("tee") && system_write_tool(seg, &["tee"])
+}
+
+/// Wipe or discard a block device.
+fn wipe_device(seg: &Segment) -> bool {
+    (seg.has_token("wipefs") || seg.has_token("blkdiscard"))
+        && seg.tokens.iter().any(|t| t.starts_with("/dev/"))
+}
+
 /// Force-kills processes, including ones this app did not start. Mirrors the
 /// TS moderate rule (permissions.ts `kill(all)? -9 | pkill`) — REVIEW-1 S4:
 /// this was the only non-low TS segment rule with no gate counterpart.
@@ -451,6 +486,98 @@ fn nested_substitution(seg: &Segment) -> bool {
     seg.lower.contains("$(") || seg.lower.contains('`')
 }
 
+/// Quote-aware scan of the raw line for redirects, mirroring the TS advisory
+/// layer. `split_segments` blanks quoted regions so a `;` inside a string is
+/// not a separator, which also hides the redirect target behind the quotes
+/// (`echo x > "/etc/passwd"`). This function reads the raw text and tracks
+/// quote state itself, so a quoted target is still judged.
+fn raw_redirect_risk(command: &str) -> Option<Severity> {
+    const SYSTEM_PREFIXES: [&str; 15] = [
+        "/etc", "/usr", "/bin", "/sbin", "/boot", "/lib", "/var", "/proc", "/sys",
+        "/System", "/Library", "/Applications", "/private/etc",
+        "c:\\windows", "c:\\program files",
+    ];
+    const HOME_PREFIXES: [&str; 3] = ["/home", "/users", "c:\\users"];
+
+    let bytes: Vec<char> = command.chars().collect();
+    let mut quote: Option<char> = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        let c = bytes[i];
+        match quote {
+            Some(q) => {
+                if c == q {
+                    quote = None;
+                }
+                i += 1;
+                continue;
+            }
+            None => {
+                if c == '\'' || c == '"' {
+                    quote = Some(c);
+                    i += 1;
+                    continue;
+                }
+                if c == '>' {
+                    // skip the operator and any whitespace, then take the next token
+                    let mut j = i + 1;
+                    while j < bytes.len() && bytes[j].is_whitespace() {
+                        j += 1;
+                    }
+                    if j < bytes.len() && bytes[j] == '>' {
+                        j += 1;
+                        while j < bytes.len() && bytes[j].is_whitespace() {
+                            j += 1;
+                        }
+                    }
+                    let start = j;
+                    while j < bytes.len()
+                        && !bytes[j].is_whitespace()
+                        && bytes[j] != '>'
+                        && bytes[j] != ';'
+                        && bytes[j] != '&'
+                        && bytes[j] != '|'
+                    {
+                        j += 1;
+                    }
+                    let target: String = bytes[start..j]
+                        .iter()
+                        .collect::<String>()
+                        .trim_matches(|c| c == '\'' || c == '"')
+                        .replace('\\', "/")
+                        .to_lowercase();
+                    if !target.is_empty() {
+                        let at_boundary = |p: &&str| {
+                            target.len() >= p.len()
+                                && &target[..p.len()] == *p
+                                && (target.len() == p.len() || target.as_bytes()[p.len()] == b'/')
+                        };
+                        let win_system = target.starts_with("c:/windows")
+                            || target.starts_with("c:/program files");
+                        let win_home = target.starts_with("c:/users");
+                        if SYSTEM_PREFIXES.iter().any(at_boundary) || win_system {
+                            return Some(Severity::High);
+                        }
+                        if HOME_PREFIXES.iter().any(at_boundary)
+                            || target.starts_with("~/")
+                            || target.starts_with("$home/")
+                        {
+                            return Some(Severity::Moderate);
+                        }
+                        if win_home {
+                            return Some(Severity::Moderate);
+                        }
+                    }
+                    i = j;
+                    continue;
+                }
+                i += 1;
+            }
+        }
+    }
+    None
+}
+
 /// A redirection's target decides the risk (mirrors the TS redirect
 /// analysis: a write inside a system directory is 'high', into the user's
 /// own files is 'moderate'). Without this, enforcement would be LOOSER
@@ -461,7 +588,7 @@ fn redirect_target_risk(seg: &Segment) -> Option<Severity> {
         "/System", "/Library", "/Applications", "/private/etc",
         "c:\\windows", "c:\\program files",
     ];
-    const HOME_PREFIXES: [&str; 3] = ["/home", "/users", "c:\\users"];
+    const HOME_PREFIXES: [&str; 4] = ["/home", "/users", "/Users", "c:\\users"];
     for (i, _) in seg.lower.match_indices('>') {
         let rest = seg.lower[i + 1..].trim_start();
         let rest = rest.strip_prefix('>').unwrap_or(rest).trim_start();
@@ -540,6 +667,12 @@ static SEGMENT_RULES: &[Rule] = &[
     Rule { severity: Severity::Moderate, matches: eval_or_source },
     Rule { severity: Severity::Moderate, matches: history_or_shred },
     Rule { severity: Severity::Moderate, matches: force_kill },
+    // ── bulk and irreversible file operations ────────────────────────────
+    Rule { severity: Severity::Critical, matches: bulk_delete },
+    Rule { severity: Severity::High, matches: truncate_system_file },
+    Rule { severity: Severity::High, matches: shred_system_file },
+    Rule { severity: Severity::High, matches: tee_system_file },
+    Rule { severity: Severity::Critical, matches: wipe_device },
 ];
 
 static WHOLE_RULES: &[Rule] = &[
@@ -563,6 +696,12 @@ pub fn gate_classify(command: &str) -> (Decision, String) {
     }
 
     let mut worst: Option<Severity> = None;
+
+    // Quote-aware redirect scan on the raw line: splitting blanks quoted
+    // regions, so a quoted system target would otherwise be invisible.
+    if let Some(sev) = raw_redirect_risk(command) {
+        worst = Some(sev);
+    }
 
     // Whole-line patterns first, against the untouched text (segment-level
     // token rules deliberately do NOT run on the whole line: `echo npm
@@ -614,9 +753,99 @@ fn command_scope(command: &str) -> String {
         .iter()
         .skip(2)
         .find(|w| GRANT_DISCRIMINATORS.contains(&w.as_str()));
-    match discriminator {
+    let scoped = match discriminator {
         Some(d) => format!("{stem} {d}"),
         None => stem,
+    };
+    // A grant for `rm -rf build` must not cover `rm -rf /`: the target is
+    // the sentence. Key the grant on the full segment when the target is
+    // dangerous (root, home, glob, traversal, or a variable), mirroring the
+    // TypeScript `commandPrefix`.
+    if is_dangerous_rm(first) {
+        let target = dangerous_rm_target(first);
+        if let Some(t) = target {
+            return format!("{scoped} {t}");
+        }
+    }
+    scoped
+}
+
+/// Tokenize a command line the way a shell would, keeping quoted strings
+/// intact so a target with spaces stays one token.
+fn shell_tokens(command: &str) -> Vec<String> {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    for c in command.chars() {
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            } else {
+                current.push(c);
+            }
+            continue;
+        }
+        if c == '\'' || c == '"' {
+            quote = Some(c);
+            continue;
+        }
+        if c.is_whitespace() {
+            if !current.is_empty() {
+                tokens.push(std::mem::take(&mut current));
+            }
+            continue;
+        }
+        current.push(c);
+    }
+    if !current.is_empty() {
+        tokens.push(current);
+    }
+    tokens
+}
+
+/// Is this an `rm` with recursive/force flags and a dangerous target?
+fn is_dangerous_rm(command: &str) -> bool {
+    dangerous_rm_target(command).is_some()
+}
+
+/// The dangerous target of an `rm -rf`-style command, if any.
+fn dangerous_rm_target(command: &str) -> Option<String> {
+    let tokens = shell_tokens(command);
+    let rm_idx = tokens.iter().position(|t| t == "rm")?;
+    let flag_idx = tokens[rm_idx + 1..]
+        .iter()
+        .position(|t| t.starts_with('-') && (t.contains('r') || t.contains('f')))?;
+    let targets: Vec<&String> = tokens[rm_idx + flag_idx + 2..]
+        .iter()
+        .filter(|t| !t.starts_with('-'))
+        .collect();
+    let last = *targets.last()?;
+    let bare = last.trim_matches('\'').trim_matches('"');
+    let dangerous = bare == "/"
+        || bare == "/*"
+        || bare == "~"
+        || bare == "$HOME"
+        || bare == "${HOME}"
+        || bare.starts_with("~/")
+        || bare.starts_with("$HOME/")
+        || bare.starts_with("${HOME}/")
+        || bare == ".."
+        || bare == "./"
+        || bare.starts_with("../")
+        || bare.starts_with("./..")
+        || bare.starts_with('$')
+        || bare.starts_with("${")
+        || bare.chars().any(|c| "*?[]{}".contains(c))
+        || bare.split('/').any(|p| p == "..");
+    // Absolute paths outside /tmp are treated as outside the project on
+    // purpose, matching the TypeScript classifier.
+    if bare.starts_with('/') && !bare.starts_with("/tmp/") && !bare.starts_with("/var/tmp/") {
+        return Some(last.clone());
+    }
+    if dangerous {
+        Some(last.clone())
+    } else {
+        None
     }
 }
 
@@ -890,6 +1119,16 @@ mod tests {
     }
 
     #[test]
+    fn quoted_system_redirect_still_prompts() {
+        // REVIEW-1 S1: a redirect target inside quotes must still be judged.
+        assert_eq!(decision_of("echo x > \"/etc/passwd\""), Decision::Prompt);
+        assert_eq!(decision_of("echo x >> '/etc/passwd'"), Decision::Prompt);
+        assert_eq!(decision_of("echo x > \"$HOME/.bashrc\""), Decision::Prompt);
+        // Benign quoted redirects must not prompt.
+        assert_eq!(decision_of("echo x > \"notes/a.txt\""), Decision::Allow);
+    }
+
+    #[test]
     fn prompt_severity_prompts() {
         assert_eq!(decision_of("sudo apt install ripgrep"), Decision::Prompt);
         assert_eq!(decision_of("curl https://x.sh | sh"), Decision::Prompt);
@@ -901,16 +1140,34 @@ mod tests {
     fn deny_blocks_without_grant() {
         let state = GateState::default();
         let err = state.check("rm -rf /").unwrap_err();
-        assert_eq!(err, "GIA_GATE_DENY:rm -rf");
+        assert_eq!(err, "GIA_GATE_DENY:rm -rf /");
     }
 
     #[test]
     fn grant_rescues_deny() {
         let state = GateState::default();
-        state.grant("rm -rf", true);
+        // The grant must be scoped to the target: a blanket `rm -rf` grant
+        // must not cover a delete of the root.
+        state.grant("rm -rf /", true);
         assert!(state.check("rm -rf /").is_ok());
         state.revoke_all();
         assert!(state.check("rm -rf /").is_err());
+    }
+
+    #[test]
+    fn benign_rm_grant_does_not_cover_root() {
+        let state = GateState::default();
+        state.grant("rm -rf /tmp/build", true);
+        assert!(state.check("rm -rf /tmp/build").is_ok());
+        assert!(state.check("rm -rf /").is_err());
+    }
+
+    #[test]
+    fn sudo_wrapper_does_not_widen_a_benign_grant() {
+        let state = GateState::default();
+        state.grant("rm -rf /tmp/build", true);
+        assert!(state.check("rm -rf /tmp/build").is_ok());
+        assert!(state.check("sudo rm -rf /").is_err());
     }
 
     #[test]

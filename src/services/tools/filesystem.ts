@@ -204,6 +204,7 @@ const zipProject: Tool = {
     try {
       const JSZip = (await import('jszip')).default;
       const zip = new JSZip();
+      const unreadable: string[] = [];
 
       ctx?.onThought?.('📦 Creating archive...');
       ctx?.onProgress?.(0.05, 'Adding files...');
@@ -224,14 +225,23 @@ const zipProject: Tool = {
               text = await DesktopHostFS.readFile(p);
             } else if (isNative()) {
               const pathErr = isPathSafe(p);
-              if (pathErr) continue;
+              if (pathErr) {
+                unreadable.push(p);
+                continue;
+              }
               const res = await Filesystem.readFile({ path: p, directory: Directory.Documents, encoding: Encoding.UTF8 });
               text = res.data as string;
             } else {
               return { success: false, content: '', error: 'Reading files from paths requires the GIA mobile or desktop app.' };
             }
             zip.file(p, text);
-          } catch (e) { logger.error('[filesystem] Skipping unreadable file:', e); }
+          } catch (e) {
+            logger.error('[filesystem] Skipping unreadable file:', e);
+            unreadable.push(p);
+          }
+        }
+        if (Object.keys(zip.files).length === 0) {
+          return { success: false, content: '', error: `None of the requested files could be read: ${unreadable.join(', ')}` };
         }
       }
 
@@ -250,14 +260,28 @@ const zipProject: Tool = {
           const base64 = await blobToBase64(blob);
           await Filesystem.writeFile({ path: filename as string, data: base64, directory: Directory.Documents });
           useGiaStore.getState().addNotification(`✅ ${filename as string} saved to Documents`);
-          return { success: true, content: `Created ${filename as string} and saved to your Documents folder.` };
+          const partial = unreadable.length > 0
+            ? `\n\n⚠️ ${unreadable.length} of ${paths?.length ?? 0} requested files could not be read and were excluded: ${unreadable.join(', ')}`
+            : '';
+          return {
+            success: unreadable.length === 0,
+            content: `Created ${filename as string} and saved to your Documents folder.${partial}`,
+            ...(unreadable.length > 0 ? { error: `Partial archive: ${unreadable.length} file(s) could not be read.` } : {}),
+          };
         } catch (e: unknown) {
           return { success: false, content: '', error: `Native save failed: ${(e as Error).message}` };
         }
       }
 
+      const partialWeb = unreadable.length > 0
+        ? `\n\n⚠️ ${unreadable.length} of ${paths?.length ?? 0} requested files could not be read and were excluded: ${unreadable.join(', ')}`
+        : '';
       triggerDownload(blob, filename as string);
-      return { success: true, content: `Created ${filename} — check your downloads.` };
+      return {
+        success: unreadable.length === 0,
+        content: `Created ${filename} — check your downloads.${partialWeb}`,
+        ...(unreadable.length > 0 ? { error: `Partial archive: ${unreadable.length} file(s) could not be read.` } : {}),
+      };
     } catch (e: unknown) {
       return { success: false, content: '', error: (e instanceof Error ? e.message : String(e)) };
     }

@@ -262,6 +262,15 @@ function patchMessageMetaInTree(nodes: MessageNode[], msgId: string, patch: Part
   });
 }
 
+export function hasChildren(nodes: MessageNode[], msgId: string): boolean {
+  if (!Array.isArray(nodes)) return false;
+  return nodes.some(node => {
+    if (!node || !node.message) return false;
+    if (node.message.id === msgId) return (node.children?.length ?? 0) > 0;
+    return hasChildren(node.children ?? [], msgId);
+  });
+}
+
 function findMessageInTree(nodes: MessageNode[], msgId: string): MessageNode | null {
   if (!Array.isArray(nodes)) return null;
   for (const node of nodes) {
@@ -594,6 +603,7 @@ interface GiaState {
   enqueueMessage: (m: QueuedMessage) => void;
   dequeueMessage: (id: string) => QueuedMessage | null;
   clearQueue: (sessionId?: string) => void;
+      clearAllQueues: () => void;
   /** Un-hold voice-parked items for a session (playback ended). */
   releaseHeldQueues: (sessionId?: string) => void;
   /** Notes waiting to be handed to the running turn. */
@@ -678,6 +688,7 @@ interface GiaState {
   deleteSession: (sessionId: string) => void;
   forkSession: (sessionId: string, msgId: string) => string;
   clearSession: (sessionId: string) => void;
+  clearAllSessions: () => void;
   getActiveSession: () => ChatSession | null;
   switchBranch: (sessionId: string, branchId: string) => void;
   getBranchMessages: (sessionId: string, branchId: string) => Message[];
@@ -1051,6 +1062,10 @@ export const useGiaStore = create<GiaState>()(
           ? s.queuedMessages.filter(m => m.sessionId !== sessionId)
           : [],
       })),
+      // Clearing *every* chat's queue is an explicit, separate action:
+      // "clearQueue()" with no session used to mean that, which silently
+      // discarded follow-ups the user had queued in other conversations.
+      clearAllQueues: () => set((s) => ({ queuedMessages: [] })),
       releaseHeldQueues: (sessionId) => set((s) => ({
         queuedMessages: s.queuedMessages.map(m =>
           (!sessionId || !m.sessionId || m.sessionId === sessionId) && m.holdForVoice
@@ -1238,7 +1253,15 @@ export const useGiaStore = create<GiaState>()(
       deleteSession: (sessionId) =>
         set((s) => {
           const sessions = s.sessions.filter((sess) => sess.id !== sessionId);
-          return { sessions, activeSessionId: s.activeSessionId === sessionId ? (sessions[0]?.id ?? null) : s.activeSessionId };
+          return {
+            sessions,
+            activeSessionId: s.activeSessionId === sessionId ? (sessions[0]?.id ?? null) : s.activeSessionId,
+            // Queued input and pending steering notes belong to the session;
+            // leaving them behind would drain them into a different chat or
+            // keep them invisible forever.
+            queuedMessages: s.queuedMessages.filter((m) => m.sessionId !== sessionId),
+            steeringNotes: s.steeringNotes.filter((n) => n.sessionId !== sessionId),
+          };
         }),
 
       forkSession: (sessionId, msgId) => {
@@ -1268,6 +1291,18 @@ export const useGiaStore = create<GiaState>()(
           sessions: s.sessions.map((sess) =>
             sess.id === sessionId ? { ...sess, messages: [], title: 'New Chat', updatedAt: Date.now(), currentBranchId: genId() } : sess
           ),
+          queuedMessages: s.queuedMessages.filter((m) => m.sessionId !== sessionId),
+          steeringNotes: s.steeringNotes.filter((n) => n.sessionId !== sessionId),
+        })),
+      // Wiping everything is a separate, explicit action: it must also drop
+      // queued input and steering notes, or the new chat would inherit a
+      // queue of messages that no longer belong to any conversation.
+      clearAllSessions: () =>
+        set((s) => ({
+          sessions: [],
+          activeSessionId: null,
+          queuedMessages: [],
+          steeringNotes: [],
         })),
 
       switchBranch: (sessionId, branchId) =>

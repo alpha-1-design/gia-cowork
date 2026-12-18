@@ -2,7 +2,10 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import {
   classifyToolRequest,
+  classifyCommandSegment,
+  analyzeCommand,
   riskAtLeast,
+  maxRisk,
   type PermissionRequest,
   type RiskLevel,
   type ClassifyOptions,
@@ -128,6 +131,40 @@ function findGrant(grants: Grant[], scope: string): Grant | undefined {
   return grants.find(g => g.scope === scope);
 }
 
+/**
+ * Per-segment risk under the current grants.
+ *
+ * A line the user approved one segment of must not be judged as a whole: each
+ * segment is checked against its own grant, and the verdict escalates to the
+ * highest risk among the segments that are not covered. Returns the governing
+ * risk plus whether any segment was covered, so a granted benign first segment
+ * does not force a prompt for a harmless remainder.
+ */
+function segmentRisk(
+  command: string,
+  grants: Grant[],
+  sessionGrants: Grant[],
+): { risk: RiskLevel; anyCovered: boolean } {
+  let ungranted: RiskLevel = 'none';
+  let covered: RiskLevel = 'none';
+  let anyCovered = false;
+  for (const segment of analyzeCommand(command).segments) {
+    const req = classifyCommandSegment(segment, 'elevated');
+    if (findGrant(sessionGrants, req.scope) || findGrant(grants, req.scope)) {
+      anyCovered = true;
+      if (riskAtLeast(req.risk, covered)) covered = req.risk;
+      continue;
+    }
+    if (riskAtLeast(req.risk, ungranted)) ungranted = req.risk;
+  }
+  return { risk: maxRisk(covered, ungranted), anyCovered };
+}
+
+function askForRisk(request: PermissionRequest, risk: RiskLevel, threshold: RiskLevel): PermissionVerdict {
+  if (risk === 'none') return 'allow';
+  return riskAtLeast(risk, threshold) ? 'ask' : 'allow';
+}
+
 export const useTrustStore = create<TrustStore>()(
   persist(
     (set, get) => ({
@@ -147,11 +184,48 @@ export const useTrustStore = create<TrustStore>()(
         // The kill switch outranks everything, including a standing grant. A
         // grant given an hour ago must not survive a panic.
         if (!state.armed) return 'block';
-        if (findGrant(state.sessionGrants, request.scope)) return 'allow';
-        if (findGrant(state.grants, request.scope)) return 'allow';
-        if (request.risk === 'none') return 'allow';
-        return riskAtLeast(request.risk, state.askThreshold) ? 'ask' : 'allow';
+        // A grant covers every segment it matches, whatever its risk: the
+        // user has already seen this exact command and approved it.
+        const granted = (req: PermissionRequest) =>
+          findGrant(state.sessionGrants, req.scope) || findGrant(state.grants, req.scope);
+        if (request.command === undefined) {
+          return granted(request) ? 'allow' : askForRisk(request, request.risk, state.askThreshold);
+        }
+        // The grant is scoped to the command the user actually saw. The grant
+        // key is the first segment's stem, so a grant for `npm install` must
+        // not cover a different segment in the same line — `npm install; rm -rf
+        // ~` is not the sentence the user approved. Any ungranted segment
+        // escalates the verdict to its own risk, so a dangerous command can
+        // never ride along in a line the user approved one part of.
+        const segments = analyzeCommand(request.command).segments;
+        const covered = segments.filter((s) => granted(classifyCommandSegment(s, 'x')));
+        if (covered.length === segments.length) {
+          // Even fully covered commands must not run above the risk the grant
+          // was given for: a grant recorded before a rule got stricter must
+          // not keep authorizing the old, lower-risk reading.
+          let over = false;
+          for (const s of covered) {
+            const req = classifyCommandSegment(s, 'x');
+            const grant = state.grants.find(g => g.scope === req.scope)
+              ?? state.sessionGrants.find(g => g.scope === req.scope);
+            if (grant && riskAtLeast(req.risk, grant.risk) && req.risk !== grant.risk) over = true;
+          }
+          if (!over) return 'allow';
+        }
+        let risk = request.risk;
+        if (covered.length > 0) {
+          let ungranted: RiskLevel = 'none';
+          for (const s of segments) {
+            if (covered.includes(s)) continue;
+            const req = classifyCommandSegment(s, 'x');
+            if (riskAtLeast(req.risk, ungranted)) ungranted = req.risk;
+          }
+          risk = maxRisk(request.risk, ungranted);
+        }
+        return askForRisk(request, risk, get().askThreshold);
       },
+
+
 
       request: (request) => new Promise<PermissionChoice>((resolve) => {
         const entry: Pending = { request, resolve };

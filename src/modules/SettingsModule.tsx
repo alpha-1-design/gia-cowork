@@ -622,7 +622,7 @@ const SettingsModule: React.FC = () => {
         confirmLabel="Clear All"
         danger
         onConfirm={() => {
-          useGiaStore.setState({ sessions: [], activeSessionId: null });
+          useGiaStore.getState().clearAllSessions();
           dangerTimerRef.current = setTimeout(() => useGiaStore.getState().createSession(), 0);
           setConfirmChats(false);
         }}

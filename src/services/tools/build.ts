@@ -189,22 +189,25 @@ const buildProject: Tool = {
         await Filesystem.writeFile({ path: outputName, data: base64, directory: Directory.Documents });
         useGiaStore.getState().addNotification(`${outputName} saved to Documents`);
         return {
-          success: true,
-          content: `## ${outputName} built and saved to Documents\n\n${summary}`,
+          success: buildSuccess,
+          content: `## ${outputName} ${buildSuccess ? 'built and saved' : 'packaged, but the build FAILED'} to Documents\n\n${summary}`,
+          ...(buildSuccess ? {} : { error: `Build failed: see build-output.log inside ${outputName}.` }),
         };
       } catch {
         triggerDownload(blob, outputName);
         return {
-          success: true,
-          content: `## ${outputName} built (native save failed, downloaded instead)\n\n${summary}`,
+          success: buildSuccess,
+          content: `## ${outputName} ${buildSuccess ? 'built' : 'packaged, but the build FAILED'} (native save failed, downloaded instead)\n\n${summary}`,
+          ...(buildSuccess ? {} : { error: `Build failed: see build-output.log inside ${outputName}.` }),
         };
       }
     }
 
     triggerDownload(blob, outputName);
     return {
-      success: true,
-      content: `## ${outputName} built successfully\n\n${summary}\n\nDownload started.`,
+      success: buildSuccess,
+      content: `## ${outputName} ${buildSuccess ? 'built successfully' : 'packaged, but the build FAILED'}\n\n${summary}\n\nDownload started.`,
+      ...(buildSuccess ? {} : { error: `Build failed: see build-output.log inside ${outputName}.` }),
     };
   },
 };

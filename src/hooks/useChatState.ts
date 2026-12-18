@@ -157,7 +157,8 @@ export function useChatState() {
   } = useVoiceInput(
     gen.abortTimeoutRef,
     useCallback((text: string) => {
-      genRef.current.handleSend(text, attachmentsRef.current, setInput, v => setAttachmentsRef.current(v as Attachment[]));
+      genRef.current.handleSend(text, attachmentsRef.current, setInput, v => setAttachmentsRef.current(v as Attachment[]))
+        .catch((e: unknown) => console.error('[chat] voice send failed:', e));
     }, [setInput]),
     setInput,
   );
@@ -339,7 +340,14 @@ export function useChatState() {
       if (text) {
         setInput(text);
         useGiaStore.getState().setPendingAction(null);
-        setTimeout(() => genRef.current.handleSend(text, [], (v) => setInput(v), (v) => setAttachmentsRef.current(v as Attachment[])), 50);
+        setTimeout(() => {
+          genRef.current.handleSend(text, [], (v) => setInput(v), (v) => setAttachmentsRef.current(v as Attachment[]))
+            .catch((e: unknown) => {
+              // A failed turn must not surface as an unhandled rejection that
+              // leaves the composer silently busy; the bubble shows the error.
+              console.error('[chat] send failed:', e);
+            });
+        }, 50);
         return;
       }
     } else if (action.type === 'assist' || action.type === 'voice-start') {
@@ -423,7 +431,8 @@ export function useChatState() {
   const sendText = useCallback((text: string) => {
     const t = text.trim();
     if (!t) return;
-    genRef.current.handleSend(t, [], setInput, v => setAttachmentsRef.current(v as Attachment[]));
+    genRef.current.handleSend(t, [], setInput, v => setAttachmentsRef.current(v as Attachment[]))
+      .catch((e: unknown) => console.error('[chat] programmatic send failed:', e));
   }, [setInput]);
 
   const handleSend = useCallback(() => {
@@ -549,6 +558,14 @@ export function useChatState() {
     }
     state.dequeueMessage(next.id);
     setTimeout(() => {
+      // Re-check: the user may have switched chats in the 50 ms between
+      // dequeuing and sending. If so, put the message back rather than
+      // deliver it into the wrong conversation.
+      const now = useGiaStore.getState();
+      if (activeSessionId && next.sessionId && next.sessionId !== now.activeSessionId) {
+        now.enqueueMessage({ ...next, queuedAt: Date.now() });
+        return;
+      }
       genRef.current.handleSend(
         next.text,
         next.attachments as Attachment[],

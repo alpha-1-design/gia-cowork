@@ -71,11 +71,13 @@ const WriterModule: React.FC = () => {
   const copyDraft = async () => {
     try {
       await navigator.clipboard.writeText(draft);
+      setCopied(true);
+      timerRef.current = setTimeout(() => setCopied(false), 2000);
     } catch {
+      // Only claim success when the clipboard actually accepted the text;
+      // otherwise the user thinks their draft is on the clipboard.
       addNotification('Clipboard access denied. Use HTTPS or a supported browser.');
     }
-    setCopied(true);
-    timerRef.current = setTimeout(() => setCopied(false), 2000);
   };
 
   const exportDraft = async () => {

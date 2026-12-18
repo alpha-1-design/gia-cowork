@@ -102,11 +102,12 @@ export const DashboardModule: React.FC<{ onBack?: () => void }> = ({ onBack }) =
             toolCallCount++;
             toolSuccessCount++;
           } catch {
+            // A tool block that does not parse is not a successful call:
+            // counting it would make the success rate look better than it was.
             const nameMatch = blockMatch[1].match(/"id"\s*:\s*"([^"]+)"/);
             const name = nameMatch ? nameMatch[1] : 'unknown';
-            toolCalls.push({ name, timestamp: m.timestamp, success: true });
+            toolCalls.push({ name, timestamp: m.timestamp, success: false });
             toolCallCount++;
-            toolSuccessCount++;
           }
         }
       }

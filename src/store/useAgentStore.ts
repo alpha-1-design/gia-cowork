@@ -13,6 +13,20 @@ export interface AgentFile {
   uploadedAt: number;
 }
 
+export interface AgentPersona {
+  name: string;
+  emoji: string;
+  color: string;
+  tagline: string;
+}
+
+export interface AgentMemory {
+  id: string;
+  key: string;
+  value: string;
+  updatedAt: number;
+}
+
 export interface CustomAgent {
   id: string;
   name: string;
@@ -22,6 +36,17 @@ export interface CustomAgent {
   createdAt: number;
   files: AgentFile[];
   tools: string[];
+  /** Character/line persona the agent speaks as. */
+  persona?: AgentPersona;
+  /** Workspace the agent belongs to (files and RAG stay scoped to the agent). */
+  workspaceId?: string;
+  /** Project the agent is attached to, if any. */
+  projectId?: string | null;
+  /** Per-agent model override; falls back to the app's global provider/model. */
+  modelProvider?: string;
+  model?: string;
+  /** The agent's own memory — separate from the global memory store. */
+  memories?: AgentMemory[];
 }
 
 export interface AgentSource {
@@ -50,6 +75,8 @@ interface AgentStore {
   getAgent: (id: string) => CustomAgent | undefined;
   addMessage: (agentId: string, msg: AgentMessage) => void;
   clearChat: (agentId: string) => void;
+  addAgentMemory: (agentId: string, key: string, value: string) => void;
+  deleteAgentMemory: (agentId: string, memoryId: string) => void;
 }
 
 function agentNamespace(agentId: string): string {
@@ -95,6 +122,10 @@ export const useAgentStore = create<AgentStore>()(
           createdAt: Date.now(),
           files: [],
           tools: input.tools || [],
+          persona: input.persona ?? { name: input.name, emoji: '✦', color: '#a855f7', tagline: 'Custom agent' },
+          workspaceId: input.workspaceId ?? 'general',
+          projectId: input.projectId ?? null,
+          memories: input.memories ?? [],
         };
         set(s => ({ agents: [...s.agents, agent] }));
         return agent;
@@ -172,7 +203,7 @@ export const useAgentStore = create<AgentStore>()(
         }));
       },
 
-      clearChat: (agentId) => {
+      clearChat: (agentId: string) => {
         set(s => ({
           chatSessions: {
             ...s.chatSessions,
@@ -180,6 +211,25 @@ export const useAgentStore = create<AgentStore>()(
           },
         }));
       },
+
+      addAgentMemory: (agentId: string, key: string, value: string) =>
+        set(s => ({
+          agents: s.agents.map(a => a.id === agentId ? {
+            ...a,
+            memories: [
+              ...(a.memories || []),
+              { id: genId(), key: key.trim(), value: value.trim(), updatedAt: Date.now() },
+            ],
+          } : a),
+        })),
+
+      deleteAgentMemory: (agentId: string, memoryId: string) =>
+        set(s => ({
+          agents: s.agents.map(a => a.id === agentId ? {
+            ...a,
+            memories: (a.memories || []).filter(m => m.id !== memoryId),
+          } : a),
+        })),
     }),
     {
       name: 'gia-agents',

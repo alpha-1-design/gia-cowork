@@ -10,6 +10,10 @@ import {
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { useAgentStore, type CustomAgent, type AgentMessage, type AgentSource, searchAgentRAG } from '../store/useAgentStore';
+import { useProjectStore } from '../store/useProjectStore';
+import { useWorkspaceStore, workspaceName } from '../store/useWorkspaceStore';
+import { useProviderStore } from '../store/useProviderStore';
+import type { ProjectRecord } from '../services/projects/projectIsolation';
 import GiaBrain from '../services/GiaBrain';
 import giaTools from '../services/GiaTools';
 import { useGiaStore } from '../store/useGiaStore';
@@ -22,12 +26,13 @@ import DevStudio from '../components/DevStudio';
 import Council from '../components/Council';
 import SwarmPanel from '../components/swarm/SwarmPanel';
 import AgentDispatchBoard from '../components/AgentDispatchBoard';
+import AgentNetwork from '../components/AgentNetwork';
 import { useAgentTaskStore } from '../store/useAgentTaskStore';
 
 // ── Max messages per agent chat session stored in IDB ──────────────────────
 const MAX_MESSAGES_PER_SESSION = 100;
 
-type ViewState = 'list' | 'chat' | 'dispatch' | 'council' | 'swarm';
+type ViewState = 'list' | 'chat' | 'dispatch' | 'council' | 'swarm' | 'network';
 type SortOption = 'newest' | 'alphabetical' | 'tools' | 'files';
 
 const AGENT_ICONS: { name: string; color: string }[] = [
@@ -191,6 +196,7 @@ const AgentsModule: React.FC = () => {
     removeAgent: s.removeAgent,
   })));
   const runningTaskCount = useAgentTaskStore(s => s.runningIds.length);
+  const projects = useProjectStore(s => s.projects);
 
   const [view, setView] = useState<ViewState>('list');
   const [chatAgentId, setChatAgentId] = useState<string | null>(null);
@@ -223,6 +229,7 @@ const AgentsModule: React.FC = () => {
             onOpenDispatch={() => setView('dispatch')}
             onOpenCouncil={() => setView('council')}
             onOpenSwarm={() => setView('swarm')}
+            onOpenNetwork={() => setView('network')}
             onCreateNew={() => setShowCreate(true)}
             onEdit={(id) => setEditAgentId(id)}
             onDelete={removeAgent}
@@ -266,6 +273,18 @@ const AgentsModule: React.FC = () => {
             </div>
           </AgentErrorBoundary>
         )}
+        {view === 'network' && (
+          <AgentErrorBoundary onReset={() => setView('list')}>
+            <div className="flex flex-col h-full">
+              <div className="flex items-center px-3 py-1.5 shrink-0" style={{ borderBottom: '1px solid var(--gia-border)' }}>
+                <button onClick={() => setView('list')} className="text-[11px] px-2 py-1" style={{ color: 'var(--gia-muted)' }}>← Agents</button>
+              </div>
+              <div className="flex-1 min-h-0">
+                <AgentNetwork />
+              </div>
+            </div>
+          </AgentErrorBoundary>
+        )}
         {view === 'chat' && agent && (
           <AgentErrorBoundary onReset={() => setView('list')}>
             <AgentChatView agent={agent} onBack={() => { setView('list'); setChatAgentId(null); }} />
@@ -275,6 +294,7 @@ const AgentsModule: React.FC = () => {
           isOpen={showCreate}
           editAgent={null}
           onClose={() => setShowCreate(false)}
+          projects={projects}
           onSave={(agentId) => {
             setShowCreate(false);
             openChat(agentId);
@@ -285,6 +305,7 @@ const AgentsModule: React.FC = () => {
             isOpen={true}
             editAgent={editingAgent}
             onClose={() => setEditAgentId(null)}
+            projects={projects}
             onSave={() => {
               setEditAgentId(null);
             }}
@@ -303,14 +324,16 @@ const AgentListView: React.FC<{
   onOpenDispatch: () => void;
   onOpenCouncil: () => void;
   onOpenSwarm: () => void;
+  onOpenNetwork: () => void;
   onCreateNew: () => void;
   onEdit: (id: string) => void;
   onDelete: (id: string) => void;
-}> = ({ agents, onOpenChat, onOpenDispatch, onOpenCouncil, onOpenSwarm, onCreateNew, onEdit, onDelete }) => {
+}> = ({ agents, onOpenChat, onOpenDispatch, onOpenCouncil, onOpenSwarm, onOpenNetwork, onCreateNew, onEdit, onDelete }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [sortBy, setSortBy] = useState<SortOption>('newest');
   const [showSortMenu, setShowSortMenu] = useState(false);
+  const projects = useProjectStore(s => s.projects);
 
   // Filtered & sorted agents list
   const filteredAgents = useMemo(() => {
@@ -370,6 +393,13 @@ const AgentListView: React.FC<{
               style={{ border: '1px solid rgba(244,239,228,0.35)', color: '#f4efe4' }}
             >
               Swarm
+            </button>
+            <button
+              onClick={onOpenNetwork}
+              className="h-8 px-3 rounded-full text-[12px]"
+              style={{ border: '1px solid rgba(244,239,228,0.35)', color: '#f4efe4' }}
+            >
+              Network
             </button>
             <button
               onClick={onOpenCouncil}
@@ -660,6 +690,23 @@ const AgentListView: React.FC<{
                           </p>
                         )}
 
+                        {/* Character / project / memory summary */}
+                        <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                          <span className="text-[9px]" style={{ color: 'var(--gia-muted-2)' }}>
+                            {agent.persona?.emoji || '✦'} {agent.persona?.tagline || 'Custom agent'}
+                          </span>
+                          {agent.projectId && (
+                            <span className="text-[8px] px-1.5 py-0.5 rounded-md" style={{ background: 'var(--gia-surface-2)', border: '1px solid var(--gia-border)', color: 'var(--gia-muted)' }}>
+                              {projects.find(p => p.id === agent.projectId)?.name || 'Project'}
+                            </span>
+                          )}
+                          {(agent.memories?.length || 0) > 0 && (
+                            <span className="text-[8px] px-1.5 py-0.5 rounded-md" style={{ background: 'rgba(168,85,247,0.08)', color: '#a855f7' }}>
+                              {agent.memories!.length} memories
+                            </span>
+                          )}
+                        </div>
+
                         {/* Assigned Tools Badges */}
                         <div className="flex flex-wrap items-center gap-1 mt-2">
                           {agent.tools.slice(0, 4).map((tId) => {
@@ -765,6 +812,12 @@ const AgentChatView: React.FC<{
   const messages = useAgentStore(s => s.chatSessions[agent.id] ?? EMPTY_MSGS);
   const addMsg = useAgentStore(s => s.addMessage);
   const clear = useAgentStore(s => s.clearChat);
+  const memories = agent.memories ?? [];
+  const addMemory = useAgentStore(s => s.addAgentMemory);
+  const deleteMemory = useAgentStore(s => s.deleteAgentMemory);
+  const [memoryOpen, setMemoryOpen] = useState(false);
+  const [memoryKey, setMemoryKey] = useState('');
+  const [memoryValue, setMemoryValue] = useState('');
 
   const accumulatedRef = useRef('');
   const rafIdRef = useRef<number | null>(null);
@@ -834,6 +887,8 @@ ${agent.files && agent.files.length > 0
 
 ${toolSection}
 
+${memories.length > 0 ? `\n\n## Your memory\n${memories.map(m => `- ${m.key}: ${m.value}`).join('\n')}` : ''}
+
 ## Rules
 - You ONLY have the tools listed above. Do not use tools not in your list.
 - Your knowledge files are always available. Draw from them freely.
@@ -847,6 +902,8 @@ ${toolSection}
         history,
         systemPrompt,
         systemPromptMode: 'replace',
+        providerId: agent.modelProvider || undefined,
+        modelOverride: agent.model || undefined,
         temperature: 0.8,
         onStream: (chunk) => {
           accumulatedRef.current += chunk;
@@ -937,13 +994,48 @@ ${toolSection}
             {agent.files && agent.files.length > 0 && (
               <span className="text-[8px]" style={{ color: 'var(--gia-muted-2)' }}>{agent.files.length} files</span>
             )}
+            {agent.workspaceId && agent.workspaceId !== 'general' && (
+              <span className="text-[8px]" style={{ color: 'var(--gia-muted-2)' }}>{workspaceName(agent.workspaceId)}</span>
+            )}
           </div>
         </div>
+        <button onClick={() => setMemoryOpen(o => !o)} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[9px] tap-feedback"
+          style={{ background: memoryOpen ? 'rgba(168,85,247,0.12)' : 'var(--gia-surface-2)', color: memoryOpen ? '#a855f7' : 'var(--gia-muted)', border: '1px solid var(--gia-border)' }}>
+          Brain {memories.length}
+        </button>
         <button onClick={() => clear(agent.id)} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[9px] tap-feedback"
           style={{ background: 'rgba(239,68,68,0.08)', color: '#f87171', border: '1px solid rgba(239,68,68,0.15)' }}>
           <Trash2 size={10} /> Clear
         </button>
       </div>
+
+      {/* Agent memory */}
+      {memoryOpen && (
+        <div className="px-4 py-3 shrink-0" style={{ background: 'var(--gia-surface)', borderBottom: '1px solid var(--gia-border)' }}>
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--gia-muted-2)' }}>Agent Memory</span>
+            <button onClick={() => setMemoryOpen(false)} style={{ color: 'var(--gia-muted-2)' }}><X size={12} /></button>
+          </div>
+          <div className="space-y-1 max-h-40 overflow-y-auto mb-2">
+            {memories.length === 0 && <p className="text-[10px]" style={{ color: 'var(--gia-muted-2)' }}>No memories yet. Facts saved here are only available to this agent.</p>}
+            {memories.map(m => (
+              <div key={m.id} className="flex items-start gap-2 px-2 py-1.5 rounded-lg text-[10px]" style={{ background: 'var(--gia-surface-2)' }}>
+                <div className="flex-1 min-w-0">
+                  <span className="font-semibold" style={{ color: 'var(--gia-text)' }}>{m.key}</span>
+                  <span style={{ color: 'var(--gia-muted)' }}> — {m.value}</span>
+                </div>
+                <button onClick={() => deleteMemory(agent.id, m.id)} style={{ color: 'var(--gia-muted-2)' }}><X size={11} /></button>
+              </div>
+            ))}
+          </div>
+          <div className="flex gap-1.5">
+            <input value={memoryKey} onChange={e => setMemoryKey(e.target.value)} placeholder="key" className="gia-input w-24 text-[11px]" />
+            <input value={memoryValue} onChange={e => setMemoryValue(e.target.value)} placeholder="value" className="gia-input flex-1 text-[11px]" />
+            <button disabled={!memoryKey.trim() || !memoryValue.trim()} onClick={() => { addMemory(agent.id, memoryKey, memoryValue); setMemoryKey(''); setMemoryValue(''); }}
+              className="gia-btn gia-btn-primary text-[10px] px-3">Save</button>
+          </div>
+        </div>
+      )}
 
       {/* Files strip */}
       {agent.files && agent.files.length > 0 && (
@@ -1052,22 +1144,42 @@ ${toolSection}
 
 /* ─── Create / Edit Modal ────────────────────────────────── */
 
+const AGENT_CHARACTERS = [
+  { emoji: '✦', color: '#a855f7', tagline: 'Precision researcher' },
+  { emoji: '⚡', color: '#f59e0b', tagline: 'Fast hands' },
+  { emoji: '🌊', color: '#06b6d4', tagline: 'Calm planner' },
+  { emoji: '🌱', color: '#10b981', tagline: 'Patient builder' },
+  { emoji: '🌸', color: '#ec4899', tagline: 'Warm writer' },
+  { emoji: '🧠', color: '#6366f1', tagline: 'Deep thinker' },
+];
+
 const CreateAgentModal: React.FC<{
   isOpen: boolean;
   editAgent: CustomAgent | null;
   onClose: () => void;
   onSave: (agentId: string) => void;
-}> = ({ isOpen, editAgent, onClose, onSave }) => {
+  projects: ProjectRecord[];
+}> = ({ isOpen, editAgent, onClose, onSave, projects }) => {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [systemPrompt, setSystemPrompt] = useState(defaultPrompt);
   const [icon, setIcon] = useState('Bot');
+  const [personaName, setPersonaName] = useState('');
+  const [personaEmoji, setPersonaEmoji] = useState('✦');
+  const [personaColor, setPersonaColor] = useState('#a855f7');
+  const [personaTagline, setPersonaTagline] = useState('');
+  const [projectId, setProjectId] = useState('');
+  const [modelProvider, setModelProvider] = useState('');
+  const [model, setModel] = useState('');
+  const [workspaceNameState, setWorkspaceNameState] = useState('general');
   const [tools, setTools] = useState<string[]>([]);
   const [files, setFiles] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadComplete, setUploadComplete] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const { providers, availableModels } = useProviderStore();
+  const workspaces = useWorkspaceStore(s => s.workspaces);
 
   useEffect(() => {
     if (isOpen) {
@@ -1075,6 +1187,19 @@ const CreateAgentModal: React.FC<{
       setDescription(editAgent?.description || '');
       setSystemPrompt(editAgent?.systemPrompt || defaultPrompt);
       setIcon(editAgent?.icon || 'Bot');
+      const persona = editAgent?.persona;
+      setPersonaName(persona?.name || editAgent?.name || '');
+      setPersonaEmoji(persona?.emoji || '✦');
+      setPersonaColor(persona?.color || '#a855f7');
+      setPersonaTagline(persona?.tagline || '');
+      setProjectId(editAgent?.projectId || '');
+      setModelProvider(editAgent?.modelProvider || '');
+      setModel(editAgent?.model || '');
+      setWorkspaceNameState(
+        editAgent
+          ? (workspaces.find(w => w.id === editAgent.workspaceId)?.name || editAgent.workspaceId || 'general')
+          : 'general'
+      );
       setTools(editAgent?.tools || []);
       setFiles([]);
     }
@@ -1090,6 +1215,7 @@ const CreateAgentModal: React.FC<{
     setUploadProgress(0);
     setUploadComplete(false);
     try {
+      const workspace = useWorkspaceStore.getState().addOrGet(workspaceNameState);
       if (isEditing && editAgent) {
         useAgentStore.getState().updateAgent(editAgent.id, {
           name: name.trim(),
@@ -1097,6 +1223,16 @@ const CreateAgentModal: React.FC<{
           systemPrompt,
           icon,
           tools,
+          persona: {
+            name: personaName.trim() || editAgent?.name || name.trim(),
+            emoji: personaEmoji,
+            color: personaColor,
+            tagline: personaTagline.trim(),
+          },
+          workspaceId: workspace.id,
+          projectId: projectId || null,
+          modelProvider: modelProvider || undefined,
+          model: model || undefined,
         });
         const total = files.length;
         for (let i = 0; i < total; i++) {
@@ -1125,6 +1261,16 @@ const CreateAgentModal: React.FC<{
           systemPrompt,
           icon,
           tools,
+          persona: {
+            name: personaName.trim() || name.trim(),
+            emoji: personaEmoji,
+            color: personaColor,
+            tagline: personaTagline.trim(),
+          },
+          workspaceId: workspace.id,
+          projectId: projectId || null,
+          modelProvider: modelProvider || undefined,
+          model: model || undefined,
         });
         const total = files.length;
         for (let i = 0; i < total; i++) {
@@ -1201,6 +1347,32 @@ const CreateAgentModal: React.FC<{
             </div>
           </div>
 
+          {/* Character */}
+          <div>
+            <label className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--gia-muted-2)' }}>Character / Line Persona</label>
+            <div className="flex items-center gap-3 mt-2">
+              <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 text-lg"
+                style={{ background: `${personaColor}15`, border: `1px solid ${personaColor}30` }}>
+                {personaEmoji}
+              </div>
+              <div className="flex-1 space-y-1.5">
+                <input value={personaName} onChange={(e) => setPersonaName(e.target.value)} placeholder="Character name (e.g. Atlas)"
+                  className="gia-input text-[13px]" />
+                <input value={personaTagline} onChange={(e) => setPersonaTagline(e.target.value)} placeholder="Tagline (e.g. precise researcher)"
+                  className="gia-input text-[11px]" />
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-1.5 mt-2">
+              {AGENT_CHARACTERS.map(c => (
+                <button key={`${c.emoji}-${c.color}`} onClick={() => { setPersonaEmoji(c.emoji); setPersonaColor(c.color); setPersonaTagline(c.tagline); }}
+                  className="px-2 py-1 rounded-lg text-[9px] tap-feedback"
+                  style={{ background: personaEmoji === c.emoji ? `${c.color}15` : 'var(--gia-surface-2)', border: personaEmoji === c.emoji ? `1px solid ${c.color}40` : '1px solid var(--gia-border)', color: personaEmoji === c.emoji ? c.color : 'var(--gia-muted)' }}>
+                  {c.emoji} {c.tagline}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Name */}
           <div>
             <label className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--gia-muted-2)' }}>Name</label>
@@ -1211,6 +1383,44 @@ const CreateAgentModal: React.FC<{
           <div>
             <label className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--gia-muted-2)' }}>Description</label>
             <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What does this agent do?" className="gia-input mt-1.5 text-[13px]" />
+          </div>
+
+          {/* Project */}
+          <div>
+            <label className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--gia-muted-2)' }}>Project</label>
+            <select value={projectId} onChange={(e) => setProjectId(e.target.value)} className="gia-input mt-1.5 text-[13px]">
+              <option value="">No project (general)</option>
+              {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </div>
+
+          {/* Model */}
+          <div>
+            <label className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--gia-muted-2)' }}>Model (optional)</label>
+            <div className="flex gap-1.5 mt-1.5">
+              <select value={modelProvider} onChange={(e) => { setModelProvider(e.target.value); setModel(''); }} className="gia-input flex-1 text-[12px]">
+                <option value="">App default</option>
+                {Object.entries(providers).filter(([, p]) => p.enabled).map(([id]) => (
+                  <option key={id} value={id}>{id}</option>
+                ))}
+              </select>
+              <select value={model} onChange={e => setModel(e.target.value)} className="gia-input flex-1 text-[12px]">
+                <option value="">Default</option>
+                {(modelProvider ? availableModels[modelProvider] || [] : []).map(m => (
+                  <option key={m.id} value={m.id}>{m.label || m.id}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Workspace */}
+          <div>
+            <label className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--gia-muted-2)' }}>Workspace</label>
+            <input list="workspace-options" value={workspaceNameState} onChange={e => setWorkspaceNameState(e.target.value)}
+              placeholder="e.g. Work" className="gia-input mt-1.5 text-[13px]" />
+            <datalist id="workspace-options">
+              {workspaces.map(w => <option key={w.id} value={w.name} />)}
+            </datalist>
           </div>
 
           {/* System Prompt */}

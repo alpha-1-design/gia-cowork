@@ -93,7 +93,7 @@ class WhisperService {
       let worker: WorkerAPI;
       try {
         // Vite module-worker construction; throws in environments without them.
-        worker = new Worker(new URL('./whisper.worker.ts', import.meta.url), { type: 'module' }) as unknown as WorkerAPI;
+        worker = new Worker(new URL('./voice/whisper.worker.ts', import.meta.url), { type: 'module' }) as unknown as WorkerAPI;
       } catch (e) {
         logger.warn('[Whisper] cannot spawn worker:', e instanceof Error ? e.message : e);
         done(false);
