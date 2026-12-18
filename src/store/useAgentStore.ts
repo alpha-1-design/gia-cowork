@@ -42,6 +42,9 @@ export interface CustomAgent {
   workspaceId?: string;
   /** Project the agent is attached to, if any. */
   projectId?: string | null;
+  /** Per-agent model override; falls back to the app's global provider/model. */
+  modelProvider?: string;
+  model?: string;
   /** The agent's own memory — separate from the global memory store. */
   memories?: AgentMemory[];
 }

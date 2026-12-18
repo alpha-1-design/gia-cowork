@@ -11,6 +11,8 @@ import {
 import { useShallow } from 'zustand/react/shallow';
 import { useAgentStore, type CustomAgent, type AgentMessage, type AgentSource, searchAgentRAG } from '../store/useAgentStore';
 import { useProjectStore } from '../store/useProjectStore';
+import { useWorkspaceStore, workspaceName } from '../store/useWorkspaceStore';
+import { useProviderStore } from '../store/useProviderStore';
 import type { ProjectRecord } from '../services/projects/projectIsolation';
 import GiaBrain from '../services/GiaBrain';
 import giaTools from '../services/GiaTools';
@@ -900,6 +902,8 @@ ${memories.length > 0 ? `\n\n## Your memory\n${memories.map(m => `- ${m.key}: ${
         history,
         systemPrompt,
         systemPromptMode: 'replace',
+        providerId: agent.modelProvider || undefined,
+        modelOverride: agent.model || undefined,
         temperature: 0.8,
         onStream: (chunk) => {
           accumulatedRef.current += chunk;
@@ -989,6 +993,9 @@ ${memories.length > 0 ? `\n\n## Your memory\n${memories.map(m => `- ${m.key}: ${
             )}
             {agent.files && agent.files.length > 0 && (
               <span className="text-[8px]" style={{ color: 'var(--gia-muted-2)' }}>{agent.files.length} files</span>
+            )}
+            {agent.workspaceId && agent.workspaceId !== 'general' && (
+              <span className="text-[8px]" style={{ color: 'var(--gia-muted-2)' }}>{workspaceName(agent.workspaceId)}</span>
             )}
           </div>
         </div>
@@ -1162,12 +1169,17 @@ const CreateAgentModal: React.FC<{
   const [personaColor, setPersonaColor] = useState('#a855f7');
   const [personaTagline, setPersonaTagline] = useState('');
   const [projectId, setProjectId] = useState('');
+  const [modelProvider, setModelProvider] = useState('');
+  const [model, setModel] = useState('');
+  const [workspaceNameState, setWorkspaceNameState] = useState('general');
   const [tools, setTools] = useState<string[]>([]);
   const [files, setFiles] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadComplete, setUploadComplete] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const { providers, availableModels } = useProviderStore();
+  const workspaces = useWorkspaceStore(s => s.workspaces);
 
   useEffect(() => {
     if (isOpen) {
@@ -1181,6 +1193,13 @@ const CreateAgentModal: React.FC<{
       setPersonaColor(persona?.color || '#a855f7');
       setPersonaTagline(persona?.tagline || '');
       setProjectId(editAgent?.projectId || '');
+      setModelProvider(editAgent?.modelProvider || '');
+      setModel(editAgent?.model || '');
+      setWorkspaceNameState(
+        editAgent
+          ? (workspaces.find(w => w.id === editAgent.workspaceId)?.name || editAgent.workspaceId || 'general')
+          : 'general'
+      );
       setTools(editAgent?.tools || []);
       setFiles([]);
     }
@@ -1196,6 +1215,7 @@ const CreateAgentModal: React.FC<{
     setUploadProgress(0);
     setUploadComplete(false);
     try {
+      const workspace = useWorkspaceStore.getState().addOrGet(workspaceNameState);
       if (isEditing && editAgent) {
         useAgentStore.getState().updateAgent(editAgent.id, {
           name: name.trim(),
@@ -1209,8 +1229,10 @@ const CreateAgentModal: React.FC<{
             color: personaColor,
             tagline: personaTagline.trim(),
           },
-          workspaceId: editAgent?.workspaceId || 'general',
+          workspaceId: workspace.id,
           projectId: projectId || null,
+          modelProvider: modelProvider || undefined,
+          model: model || undefined,
         });
         const total = files.length;
         for (let i = 0; i < total; i++) {
@@ -1245,8 +1267,10 @@ const CreateAgentModal: React.FC<{
             color: personaColor,
             tagline: personaTagline.trim(),
           },
-          workspaceId: 'general',
+          workspaceId: workspace.id,
           projectId: projectId || null,
+          modelProvider: modelProvider || undefined,
+          model: model || undefined,
         });
         const total = files.length;
         for (let i = 0; i < total; i++) {
@@ -1368,6 +1392,35 @@ const CreateAgentModal: React.FC<{
               <option value="">No project (general)</option>
               {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
+          </div>
+
+          {/* Model */}
+          <div>
+            <label className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--gia-muted-2)' }}>Model (optional)</label>
+            <div className="flex gap-1.5 mt-1.5">
+              <select value={modelProvider} onChange={(e) => { setModelProvider(e.target.value); setModel(''); }} className="gia-input flex-1 text-[12px]">
+                <option value="">App default</option>
+                {Object.entries(providers).filter(([, p]) => p.enabled).map(([id]) => (
+                  <option key={id} value={id}>{id}</option>
+                ))}
+              </select>
+              <select value={model} onChange={e => setModel(e.target.value)} className="gia-input flex-1 text-[12px]">
+                <option value="">Default</option>
+                {(modelProvider ? availableModels[modelProvider] || [] : []).map(m => (
+                  <option key={m.id} value={m.id}>{m.label || m.id}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Workspace */}
+          <div>
+            <label className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--gia-muted-2)' }}>Workspace</label>
+            <input list="workspace-options" value={workspaceNameState} onChange={e => setWorkspaceNameState(e.target.value)}
+              placeholder="e.g. Work" className="gia-input mt-1.5 text-[13px]" />
+            <datalist id="workspace-options">
+              {workspaces.map(w => <option key={w.id} value={w.name} />)}
+            </datalist>
           </div>
 
           {/* System Prompt */}
