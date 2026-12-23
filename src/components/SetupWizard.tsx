@@ -22,7 +22,7 @@ import { providerRegistry } from '../services/ProviderRegistry';
 import { companyFor, descriptionFor, docsUrlFor } from '../services/providerInfo';
 import { useProviderStore, type ModelOption } from '../store/useProviderStore';
 import { corsProxy } from '../services/CorsProxy';
-import { useCustomProviderStore, validateCustomProvider, getAllProvidersWithCustom } from '../services/providers/customProviders';
+import { useCustomProviderStore, validateCustomProvider, getAllProvidersWithCustom, syncCustomProvidersToRegistry } from '../services/providers/customProviders';
 
 // ─── Wizard State Store ───────────────────────────────────────────────
 
@@ -104,7 +104,7 @@ interface SetupWizardProps {
 
 const SetupWizard: React.FC<SetupWizardProps> = ({ onClose, onComplete }) => {
   const wizard = useWizardStore();
-  const { setProviderKey, setProviderModel, setActiveProvider, fetchModels } = useProviderStore();
+  const { setProviderKey, setProviderModel, setProviderBaseUrl, setActiveProvider, fetchModels } = useProviderStore();
   const { addCustomProvider } = useCustomProviderStore();
   const [testing, setTesting] = useState(false);
   const [showKey, setShowKey] = useState(false);
@@ -349,6 +349,9 @@ const SetupWizard: React.FC<SetupWizardProps> = ({ onClose, onComplete }) => {
         capabilities: [],
       });
 
+      syncCustomProvidersToRegistry();
+      setProviderBaseUrl(id, customBaseUrl.trim().replace(/\/+$/, ''));
+      setProviderKey(id, customApiKey);
       wizard.setCustomProviderId(id);
       wizard.setProvider(id);
       wizard.setApiKey(customApiKey);

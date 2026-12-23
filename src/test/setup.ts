@@ -69,9 +69,49 @@ if (typeof window !== 'undefined') {
     value: MockAudioContext,
     writable: true,
   });
-  // Mock AudioContext constructor directly as well
+  // Mock AudioContext constructor directly if needed by some libs
   Object.defineProperty(window, 'webkitAudioContext', {
     value: MockAudioContext,
     writable: true,
   });
+}
+
+// happy-dom's localStorage is not always installed in the test worker (the
+// Node flag disables the experimental web storage). Zustand's persist
+// middleware needs a storage backend; provide a small in-memory one so store
+// tests run deterministically.
+if (typeof window !== 'undefined') {
+  try {
+    if (!window.localStorage) {
+      const store = new Map<string, string>();
+      const memoryStorage: Storage = {
+        get length() {
+          return store.size;
+        },
+        clear() {
+          store.clear();
+        },
+        getItem(key: string) {
+          return store.get(key) ?? null;
+        },
+        key(index: number) {
+          return Array.from(store.keys())[index] ?? null;
+        },
+        removeItem(key: string) {
+          store.delete(key);
+        },
+        setItem(key: string, value: string) {
+          store.set(key, String(value));
+        },
+      };
+      Object.defineProperty(window, 'localStorage', {
+        value: memoryStorage,
+        configurable: true,
+        writable: true,
+      });
+      (globalThis as unknown as { localStorage: Storage }).localStorage = memoryStorage;
+    }
+  } catch {
+    // Some environments already provide a read-only/defined storage; leave it.
+  }
 }

@@ -385,6 +385,16 @@ class ProviderRegistry {
     return this.providers.get(id);
   }
 
+  /** Register or replace a provider definition (used for custom providers). */
+  registerProvider(def: ProviderDef): void {
+    this.providers.set(def.id, def);
+  }
+
+  /** Remove a provider definition (used when a custom provider is deleted). */
+  removeProvider(id: string): void {
+    this.providers.delete(id);
+  }
+
   getLabel(id: string): string {
     return this.providers.get(id)?.label ?? id;
   }

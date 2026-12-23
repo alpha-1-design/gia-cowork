@@ -6,6 +6,7 @@ import { providerRegistry, RETIRED_DEFAULT_MODELS } from '../services/ProviderRe
 import { corsProxy } from '../services/CorsProxy';
 import CredentialVault from '../services/CredentialVault';
 import { isTauri } from '../platform';
+import { useCustomProviderStore, syncCustomProvidersToRegistry } from '../services/providers/customProviders';
 
 export type ProviderType = string;
 
@@ -95,51 +96,56 @@ export const useProviderStore = create<GiaProviderState>()(
       pendingTasks: [],
 
       loadProviders: async () => {
-        await providerRegistry.ensureLoaded();
-        const ids = providerRegistry.getAllIds();
-        const credentials = await CredentialVault.load(ids);
-        set((s) => {
-          const providers = { ...s.providers };
-          const availableModels = { ...s.availableModels };
-          for (const id of ids) {
-            if (!providers[id]) {
-              providers[id] = {
-                apiKey: credentials[id] ?? '',
-                model: providerRegistry.getDefaultModel(id),
-                enabled: false,
-                baseUrl: providerRegistry.getProvider(id)?.baseUrl,
-              };
-            } else if (credentials[id] && !providers[id].apiKey) {
-              providers[id] = { ...providers[id], apiKey: credentials[id], enabled: true };
-            }
-            if (!availableModels[id] || availableModels[id].length === 0) {
-              availableModels[id] = providerRegistry.getModels(id);
-            }
-          }
-          // A provider record saved under a since-retired default model
-          // (e.g. gemini-2.5-flash written to idb before Google retired it
-          // for new keys) never recovers on its own — every turn 404s. Bump
-          // it to the current default so the app boots usable again.
-          for (const id of ids) {
-            const retired = RETIRED_DEFAULT_MODELS[id];
-            if (retired && providers[id]?.model === retired) {
-              providers[id] = { ...providers[id], model: providerRegistry.getDefaultModel(id) };
-            }
-          }
-          // Remove stale providers that no longer exist
-          for (const key of Object.keys(providers)) {
-            if (!ids.includes(key)) {
-              delete providers[key];
-              delete availableModels[key];
-            }
-          }
-          let activeProvider = s.activeProvider;
-          if (!providers[activeProvider]) {
-            activeProvider = ids[0] || 'opencode';
-          }
-          return { providers, availableModels, activeProvider, initialised: true };
-        });
-      },
+              const customProviders = useCustomProviderStore.getState().customProviders;
+              syncCustomProvidersToRegistry(customProviders);
+              const customIds = new Set(customProviders.map((cp) => cp.id));
+              await providerRegistry.ensureLoaded();
+              const ids = Array.from(new Set([...providerRegistry.getAllIds(), ...customIds]));
+              const credentials = await CredentialVault.load(ids);
+              set((s) => {
+                const providers = { ...s.providers };
+                const availableModels = { ...s.availableModels };
+                for (const id of ids) {
+                  if (!providers[id]) {
+                    const cp = customProviders.find((p) => p.id === id);
+                    providers[id] = {
+                      apiKey: credentials[id] ?? '',
+                      model: providerRegistry.getDefaultModel(id),
+                      enabled: cp ? true : false,
+                      baseUrl: cp?.baseUrl || providerRegistry.getProvider(id)?.baseUrl,
+                    };
+                  } else if (credentials[id] && !providers[id].apiKey) {
+                    providers[id] = { ...providers[id], apiKey: credentials[id], enabled: true };
+                  }
+                  if (!availableModels[id] || availableModels[id].length === 0) {
+                    availableModels[id] = providerRegistry.getModels(id);
+                  }
+                }
+                // A provider record saved under a since-retired default model
+                // (e.g. gemini-2.5-flash written to idb before Google retired it
+                // for new keys) never recovers on its own — every turn 404s. Bump
+                // it to the current default so the app boots usable again.
+                for (const id of ids) {
+                  const retired = RETIRED_DEFAULT_MODELS[id];
+                  if (retired && providers[id]?.model === retired) {
+                    providers[id] = { ...providers[id], model: providerRegistry.getDefaultModel(id) };
+                  }
+                }
+                // Remove stale providers that no longer exist, but keep custom
+                // provider configs when their registry entry is temporarily absent.
+                for (const key of Object.keys(providers)) {
+                  if (!ids.includes(key) && !customIds.has(key)) {
+                    delete providers[key];
+                    delete availableModels[key];
+                  }
+                }
+                let activeProvider = s.activeProvider;
+                if (!providers[activeProvider]) {
+                  activeProvider = ids.find((id) => providers[id]?.enabled && providers[id].apiKey) || ids[0] || 'opencode';
+                }
+                return { providers, availableModels, activeProvider, initialised: true };
+              });
+            },
 
       setProviderKey: (p, key) => {
         void CredentialVault.set(p, key);

@@ -123,28 +123,42 @@ export function mergeIntoRegistry(): void {
     const existing = providerRegistry.getProvider(cp.id);
     if (existing) continue;
 
-    // We can't directly add to providerRegistry since it uses a Map internally.
-    // Instead, we leverage the fact that providers are added in init().
-    // For dynamic runtime addition, we inject via the registry's internal map.
-    // This is a pragmatic approach — we patch the registry at runtime.
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const __def: ProviderDef = {
+    // Register a real OpenAI-compatible definition so model fetching, chat
+    // calls, and the provider store can resolve custom endpoints by id.
+    providerRegistry.registerProvider({
       id: cp.id,
       label: cp.name,
-      baseUrl: cp.baseUrl,
+      baseUrl: cp.baseUrl.replace(/\/+$/, ''),
       defaultModel: '',
-      needsApiKey: !!cp.apiKey,
-      listingType: 'none',
+      needsApiKey: cp.apiKey.trim().length > 0,
+      listingType: 'openai',
       headers: cp.headers,
-    };
-
-    // Access the private providers Map via prototype/reflection
-    // Since ProviderRegistry stores providers in a private Map, we use
-    // an alternative: store custom provider info and resolve through our own logic.
-    // For runtime usage, the GiaBrain or buildGiaSystem functions can check
-    // custom providers separately.
-    logger.info(`[customProviders] Registered custom provider: ${cp.name} (${cp.id})`);
+    });
   }
+}
+
+/**
+ * Replace custom definitions in the registry, including updates and removals.
+ * Call after custom providers are added, updated, or deleted.
+ */
+export function syncCustomProvidersToRegistry(
+  customProviders: CustomProvider[] = useCustomProviderStore.getState().customProviders,
+): void {
+  for (const cp of customProviders) {
+    providerRegistry.registerProvider({
+      id: cp.id,
+      label: cp.name,
+      baseUrl: cp.baseUrl.replace(/\/+$/, ''),
+      defaultModel: '',
+      needsApiKey: cp.apiKey.trim().length > 0,
+      listingType: 'openai',
+      headers: cp.headers,
+    });
+  }
+}
+
+export function removeCustomProvidersFromRegistry(ids: string[]): void {
+  for (const id of ids) providerRegistry.removeProvider(id);
 }
 
 /**
